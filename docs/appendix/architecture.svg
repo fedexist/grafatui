@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640" viewBox="0 0 1100 640" role="img" aria-labelledby="title desc">
+  <title id="title">Grafatui architecture: main data flow</title>
+  <desc id="desc">Main and bootstrap start the application. Grafana reads dashboard files and converts them into the definitions that AppState uses. Runtime sends commands and refresh results to AppState. Prometheus and annotation providers supply query and event data. Read-only application views feed the terminal UI and export sessions. Arrows show how data moves between application components.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#52657a"/></marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #172b4d; text-anchor: middle; }
+      .name { font-size: 19px; font-weight: 650; }
+      .detail { font-size: 14px; }
+      .label { font-size: 13px; fill: #40546b; }
+      .box { fill: #eef4fa; stroke: #8ca3bc; stroke-width: 1.5; rx: 10; }
+      .core { fill: #e5f4ed; stroke: #43856a; }
+      .view { fill: #fff3d9; stroke: #a8863b; }
+      .edge { fill: none; stroke: #52657a; stroke-width: 1.7; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1100" height="640" rx="12" fill="#ffffff"/>
+  <text x="550" y="32" class="name">Grafatui · ownership and data flow</text>
+  <rect x="390" y="58" width="320" height="64" class="box"/>
+  <text x="550" y="84" class="name">main / bootstrap</text>
+  <text x="550" y="107" class="detail">Arguments, configuration, terminal setup</text>
+
+  <rect x="40" y="160" width="270" height="70" class="box"/>
+  <text x="175" y="188" class="name">grafana</text>
+  <text x="175" y="211" class="detail">Read dashboard files and report errors</text>
+  <rect x="390" y="160" width="320" height="70" class="box"/>
+  <text x="550" y="188" class="name">runtime</text>
+  <text x="550" y="211" class="detail">Open dashboards, input, refresh tasks</text>
+  <path d="M 390 91 H 175 V 160" class="edge"/>
+  <path d="M 550 122 V 160" class="edge"/>
+  <text x="885" y="93" class="label">Startup also creates clients, state,</text>
+  <text x="885" y="112" class="label">providers, and export options.</text>
+
+  <rect x="40" y="300" width="270" height="80" class="box core"/>
+  <text x="175" y="328" class="name">dashboard</text>
+  <text x="175" y="351" class="detail">Dashboard definitions and layout</text>
+  <text x="175" y="370" class="detail">PanelId, PanelSpec, variables</text>
+  <path d="M 175 230 V 300" class="edge"/>
+  <text x="228" y="266" class="label">DashboardSpec</text>
+
+  <rect x="390" y="300" width="320" height="80" class="box core"/>
+  <text x="550" y="328" class="name">app / AppState</text>
+  <text x="550" y="351" class="detail">Panel data, view preferences, variables</text>
+  <text x="550" y="370" class="detail">Time, selection, search, repeated panels</text>
+  <path d="M 310 340 H 390" class="edge"/>
+  <path d="M 550 230 V 300" class="edge"/>
+  <text x="659" y="258" class="label">Commands and</text>
+  <text x="659" y="277" class="label">refresh completions</text>
+
+  <rect x="40" y="454" width="270" height="80" class="box"/>
+  <text x="175" y="483" class="name">prom / annotations</text>
+  <text x="175" y="506" class="detail">Queries and annotation events</text>
+  <text x="175" y="525" class="detail">File and command sources</text>
+  <path d="M 310 488 H 350 V 365 H 390" class="edge"/>
+  <text x="345" y="561" class="label">Query and event results</text>
+
+  <rect x="390" y="454" width="320" height="80" class="box view"/>
+  <text x="550" y="483" class="name">Read-only views</text>
+  <text x="550" y="506" class="detail">DashboardView / WorkspaceView</text>
+  <text x="550" y="525" class="detail">Runtime adds dashboard and session status</text>
+  <path d="M 550 380 V 454" class="edge"/>
+
+  <rect x="800" y="340" width="260" height="80" class="box"/>
+  <text x="930" y="369" class="name">ui</text>
+  <text x="930" y="392" class="detail">Draw panels and calculate their layout</text>
+  <text x="930" y="411" class="detail">RenderResult returns to runtime</text>
+  <rect x="800" y="454" width="260" height="80" class="box"/>
+  <text x="930" y="483" class="name">export</text>
+  <text x="930" y="506" class="detail">Per-dashboard ExportSession</text>
+  <text x="930" y="525" class="detail">SVG/PNG and recording files</text>
+  <path d="M 710 477 H 750 V 380 H 800" class="edge"/>
+  <path d="M 710 510 H 800" class="edge"/>
+  <text x="550" y="608" class="label">Arrows show how data moves between application components.</text>
+</svg>
