@@ -12,7 +12,7 @@ documentation = "https://docs.rs/grafatui"
 readme = "README.md"
 keywords = ["tui", "prometheus", "grafana", "monitoring", "terminal"]
 categories = ["command-line-utilities", "visualization", "development-tools"]
-exclude = [".github/", "examples/demo/", "*.mp4", "*.webp"]
+exclude = [".github/", "examples/demo/", "grafatui-exports/", "*.mp4", "*.webp"]
 
 [dependencies]
 anyhow = "1.0.100"
