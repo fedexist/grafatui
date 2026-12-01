@@ -15,16 +15,15 @@
  */
 
 mod bar_gauge;
-pub(crate) mod content;
-pub(crate) use content::{measure_panel_content, prepare_table_rows};
-mod error_body;
+pub(crate) mod body;
 mod gauge;
 mod graph;
 mod heatmap;
 mod stat;
 mod table;
 
-use crate::app::{AppState, PanelState, PanelType};
+use crate::app::{DashboardView, PanelRuntime};
+use crate::dashboard::panel::PanelType;
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Paragraph, Wrap},
@@ -53,19 +52,19 @@ pub(crate) enum NoticeLevel {
 }
 
 /// A compact title marker for diagnostics that do not replace displayed data.
-pub(crate) fn data_notice(panel: &PanelState) -> Option<(&'static str, NoticeLevel)> {
-    if panel.last_error.is_some() && !panel.series.is_empty() {
-        let text = if panel.notices.stale_queries > 0
-            && panel.notices.stale_queries == panel.exprs.len()
+pub(crate) fn data_notice(panel: &PanelRuntime) -> Option<(&'static str, NoticeLevel)> {
+    if panel.data.last_error.is_some() && !panel.data.series.is_empty() {
+        let text = if panel.data.notices.stale_queries > 0
+            && panel.data.notices.stale_queries == panel.spec.exprs.len()
         {
             "⚠ stale: queries failed"
-        } else if panel.notices.stale_queries > 0 {
+        } else if panel.data.notices.stale_queries > 0 {
             "⚠ partial: stale query"
         } else {
             "⚠ query failed"
         };
         Some((text, NoticeLevel::Error))
-    } else if !panel.notices.warnings.is_empty() {
+    } else if !panel.data.notices.warnings.is_empty() {
         Some(("⚠ warning", NoticeLevel::Warning))
     } else {
         None
@@ -84,32 +83,32 @@ pub(crate) fn render_panel(
     frame: &mut Frame,
     area: Rect,
     context: PanelRenderContext,
-    p: &PanelState,
-    app: &AppState,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
     is_selected: bool,
     cursor_x: Option<f64>,
 ) -> Option<Vec<crate::annotations::AnnotationEvent>> {
-    let theme = &app.theme;
+    let theme = app.theme;
     let border_style = if is_selected {
         Style::default().fg(theme.border_selected)
     } else {
         Style::default().fg(theme.border)
     };
 
-    if let Some(err) = &p.last_error
-        && p.series.is_empty()
+    if let Some(err) = &p.data.last_error
+        && p.data.series.is_empty()
     {
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(border_style)
             .title(Span::styled(
-                format!("{} — ERROR", p.title),
+                format!("{} — ERROR", p.spec.title),
                 Style::default().fg(theme.title),
             ));
         if context.content_fit {
             frame.render_widget(block.clone(), area);
             let inner = block.inner(area);
-            let window = error_body::error_body_window(
+            let window = body::error_body_window(
                 err,
                 inner.width,
                 context
@@ -134,7 +133,7 @@ pub(crate) fn render_panel(
 
     // Render the outer block (Panel container)
     let mut title = vec![Span::styled(
-        p.title.clone(),
+        p.spec.title.clone(),
         Style::default().fg(theme.title),
     )];
     if let Some((notice, level)) = data_notice(p) {
@@ -155,7 +154,7 @@ pub(crate) fn render_panel(
 
     let inner_area = block.inner(area);
 
-    match p.panel_type {
+    match p.spec.panel_type {
         PanelType::Graph => render_graph_panel(
             frame,
             inner_area,
@@ -170,11 +169,11 @@ pub(crate) fn render_panel(
             None
         }
         PanelType::Gauge => {
-            render_gauge(frame, inner_area, p, app);
+            render_gauge(frame, inner_area, p, app.view());
             None
         }
         PanelType::BarGauge => {
-            render_bar_gauge(frame, inner_area, p, app);
+            render_bar_gauge(frame, inner_area, p, app.view());
             None
         }
         PanelType::Table => {
@@ -182,14 +181,12 @@ pub(crate) fn render_panel(
             None
         }
         PanelType::Stat => {
-            render_stat(frame, inner_area, p, app);
+            render_stat(frame, inner_area, p, app.view());
             None
         }
         PanelType::Heatmap => {
-            render_heatmap(frame, inner_area, p, app);
+            render_heatmap(frame, inner_area, p, app.view());
             None
         }
     }
 }
-
-pub(crate) use error_body::error_body_window;

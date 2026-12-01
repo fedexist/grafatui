@@ -1,23 +1,60 @@
 use super::*;
 
+/// A saved selection copied from the "node" variable, with a new name/query.
+fn local_declaration(
+    name: &str,
+    query: Option<crate::dashboard::QueryVariable>,
+) -> VariableDeclaration {
+    VariableDeclaration {
+        name: name.into(),
+        all: false,
+        all_value: Some(".*".into()),
+        repeatable: true,
+        query,
+        saved: SavedSelection {
+            values: vec!["a".into()],
+            texts: vec!["A".into()],
+            options: vec![
+                VariableOption {
+                    value: "a".into(),
+                    text: "A".into(),
+                },
+                VariableOption {
+                    value: "b".into(),
+                    text: "B".into(),
+                },
+            ],
+        },
+    }
+}
+
+fn install_variables(
+    app: &mut AppState,
+    declarations: &VariableDeclarations,
+    overrides: HashMap<String, String>,
+) {
+    app.install_variables(
+        declarations.clone(),
+        HashMap::from([("region".to_string(), "west".to_string())]),
+        overrides,
+    );
+}
+
 #[tokio::test]
 async fn initial_dynamic_refresh_selects_first_resolved_instance() {
-    use crate::dashboard::conditions::{Condition, Conditions, Operator};
+    use crate::dashboard::{Condition, Conditions, Operator};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
-    let mut app = repeated_app(&["$__all"]);
-    let v = &mut app.variable_state.scopes[0].variables[0];
-    v.all = true;
-    v.options.clear();
-    v.query = Some(crate::grafana::TemplateQueryVar {
+    let query = crate::dashboard::QueryVariable {
         name: "node".into(),
         query: "label_values(instance)".into(),
         regex: None,
         query_path: "spec.variables".into(),
         refresh: Default::default(),
-    });
+    };
+    let mut app = repeated_app_with(node_declarations(&["$__all"], &[], true, Some(query)));
     app.dynamic
         .as_mut()
         .unwrap()
@@ -56,7 +93,7 @@ async fn initial_dynamic_refresh_selects_first_resolved_instance() {
         .unwrap()
         .unwrap();
     assert_eq!(app.selected_panel_index(), Some(0));
-    assert_eq!(app.panels[0].title, "Load a");
+    assert_eq!(app.panels[0].spec.title, "Load a");
     tokio::time::timeout(Duration::from_secs(3), server)
         .await
         .unwrap()
@@ -65,57 +102,121 @@ async fn initial_dynamic_refresh_selects_first_resolved_instance() {
 
 #[test]
 fn titles_use_root_overrides_without_overriding_local_labels() {
-    use crate::dashboard::variables::VariableScope;
-    let mut app = repeated_app(&["a"]);
-    let mut env = app.variable_state.scopes[0].variables[0].clone();
-    env.name = "env".into();
-    env.values = vec!["staging".into()];
-    env.texts = vec!["Staging".into()];
-    env.repeatable = false;
-    app.variable_state.scopes[0].variables.push(env.clone());
-    app.variable_state
-        .overrides
-        .insert("env".into(), "prod".into());
-    app.dynamic.as_mut().unwrap().templates[0].title = "Load $node $env".into();
-    app.dynamic.as_mut().unwrap().templates[1].title = "Summary $env".into();
+    let node = VariableDeclaration {
+        name: "node".into(),
+        all: false,
+        all_value: Some(".*".into()),
+        repeatable: true,
+        query: None,
+        saved: SavedSelection {
+            values: vec!["a".into()],
+            texts: vec!["A".into()],
+            options: vec![
+                VariableOption {
+                    value: "a".into(),
+                    text: "A".into(),
+                },
+                VariableOption {
+                    value: "b".into(),
+                    text: "B".into(),
+                },
+            ],
+        },
+    };
+    let root_env = VariableDeclaration {
+        name: "env".into(),
+        all: false,
+        all_value: Some(".*".into()),
+        repeatable: false,
+        query: None,
+        saved: SavedSelection {
+            values: vec!["staging".into()],
+            texts: vec!["Staging".into()],
+            options: vec![],
+        },
+    };
+    let root = VariableDeclarations {
+        scopes: vec![VariableScope {
+            parent: None,
+            variables: vec![node, root_env],
+        }],
+        panel_scopes: vec![0, 0],
+        classic: vec![],
+    };
+    let overrides = HashMap::from([("env".to_string(), "prod".to_string())]);
+    let mut app = repeated_app_with(root.clone());
+    install_variables(&mut app, &root, overrides.clone());
+    app.dynamic.as_mut().unwrap().templates[0].spec_mut().title = "Load $node $env".into();
+    app.dynamic.as_mut().unwrap().templates[1].spec_mut().title = "Summary $env".into();
     app.reconcile_dynamic();
-    assert_eq!(app.panels[0].title, "Load A prod");
-    assert_eq!(app.panels[1].title, "Summary prod");
+    assert_eq!(app.panels[0].spec.title, "Load A prod");
+    assert_eq!(app.panels[1].spec.title, "Summary prod");
     assert_eq!(
-        app.dynamic
-            .as_ref()
-            .unwrap()
-            .values_for(0, &app.variable_state, &app.vars)["env"],
+        app.dynamic.as_ref().unwrap().values_for(0, &app.variables)["env"],
         "prod"
     );
-    env.values = vec!["local".into()];
-    env.texts = vec!["Local label".into()];
-    app.variable_state.scopes.push(VariableScope {
+
+    // A section-local variable with the same name wins for its panels; the
+    // root pin never rewrites it.
+    let mut scoped = root.clone();
+    let local_env = VariableDeclaration {
+        name: "env".into(),
+        all: false,
+        all_value: Some(".*".into()),
+        repeatable: false,
+        query: None,
+        saved: SavedSelection {
+            values: vec!["local".into()],
+            texts: vec!["Local label".into()],
+            options: vec![],
+        },
+    };
+    scoped.scopes.push(VariableScope {
         parent: Some(0),
-        variables: vec![env],
+        variables: vec![local_env],
     });
-    app.variable_state.panel_scopes[0] = 1;
+    scoped.panel_scopes[0] = 1;
+    install_variables(&mut app, &scoped, overrides);
     app.reconcile_dynamic();
-    assert_eq!(app.panels[0].title, "Load A Local label");
+    assert_eq!(app.panels[0].spec.title, "Load A Local label");
     assert_eq!(
-        app.dynamic
-            .as_ref()
-            .unwrap()
-            .values_for(0, &app.variable_state, &app.vars)["env"],
+        app.dynamic.as_ref().unwrap().values_for(0, &app.variables)["env"],
         "local"
     );
 }
 
 #[tokio::test]
 async fn local_variable_refresh_obeys_parent_activation_even_when_items_are_hidden() {
-    use crate::dashboard::conditions::{Condition, Conditions, Operator};
-    use crate::dashboard::variables::VariableScope;
+    use crate::dashboard::{Condition, Conditions, Operator};
     use crate::dashboard::{DashboardRow, DashboardTab, DashboardTabs, RowId, TabGroupId};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
-    let mut app = repeated_app(&["a"]);
+    fn section_query(section: &str) -> crate::dashboard::QueryVariable {
+        crate::dashboard::QueryVariable {
+            name: if section == "parent" {
+                "parent"
+            } else {
+                "scope"
+            }
+            .into(),
+            query: if section == "parent" {
+                "label_values(up{section=\"parent\"}, instance)".into()
+            } else {
+                format!("label_values(up{{section=\"{section}\",parent=\"$parent\"}}, instance)")
+            },
+            regex: None,
+            query_path: "fixture".into(),
+            refresh: Default::default(),
+        }
+    }
+    let mut app = repeated_app_with(node_declarations(
+        &["a"],
+        &[("a", "A"), ("b", "B")],
+        false,
+        None,
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     app.prometheus =
         crate::prom::PromClient::new(format!("http://{}", listener.local_addr().unwrap()));
@@ -149,38 +250,35 @@ async fn local_variable_refresh_obeys_parent_activation_even_when_items_are_hidd
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",body.len(),body).as_bytes()).await.unwrap();
         }
     });
-    let local = |name: &str, section: &str, parent| {
-        let mut variable = app.variable_state.scopes[0].variables[0].clone();
-        variable.name = name.into();
-        variable.query = Some(crate::grafana::TemplateQueryVar {
-            name: name.into(),
-            query: if section == "parent" {
-                "label_values(up{section=\"parent\"}, instance)".into()
-            } else {
-                format!("label_values(up{{section=\"{section}\",parent=\"$parent\"}}, instance)")
+    let declarations = VariableDeclarations {
+        scopes: vec![
+            VariableScope {
+                parent: None,
+                variables: vec![local_declaration("node", None)],
             },
-            regex: None,
-            query_path: "fixture".into(),
-            refresh: Default::default(),
-        });
-        VariableScope {
-            parent: Some(parent),
-            variables: vec![variable],
-        }
+            VariableScope {
+                parent: Some(0),
+                variables: vec![local_declaration("parent", Some(section_query("parent")))],
+            },
+            VariableScope {
+                parent: Some(1),
+                variables: vec![local_declaration("scope", Some(section_query("first")))],
+            },
+            VariableScope {
+                parent: Some(1),
+                variables: vec![local_declaration("scope", Some(section_query("second")))],
+            },
+        ],
+        panel_scopes: vec![2, 3],
+        classic: vec![],
     };
-    let scopes = vec![
-        local("parent", "parent", 0),
-        local("scope", "first", 1),
-        local("scope", "second", 1),
-    ];
-    app.variable_state.scopes.extend(scopes);
-    app.variable_state.panel_scopes = vec![2, 3];
+    install_variables(&mut app, &declarations, HashMap::new());
     for panel in &mut app.panels {
-        panel.exprs.clear();
+        panel.spec_mut().exprs.clear();
     }
     let dynamic = app.dynamic.as_mut().unwrap();
     for panel in &mut dynamic.templates {
-        panel.exprs.clear();
+        panel.spec_mut().exprs.clear();
     }
     dynamic.behaviors.get_mut(&0).unwrap().conditions = Some(Conditions {
         show: true,
@@ -191,29 +289,32 @@ async fn local_variable_refresh_obeys_parent_activation_even_when_items_are_hidd
             value: "never".into(),
         }],
     });
-    dynamic.layout = DashboardLayout::new(vec![DashboardLayoutItem::Row(DashboardRow::new(
-        RowId::new(0),
-        "Outer",
-        false,
-        false,
-        vec![DashboardLayoutItem::Tabs(DashboardTabs::new(
-            TabGroupId::new(0),
-            vec![
-                DashboardTab {
-                    title: "First".into(),
-                    children: vec![DashboardLayoutItem::AutoGrid(DashboardAutoGrid {
-                        options: AutoGridOptions::default(),
-                        items: test_items(vec![0]),
-                    })],
-                },
-                DashboardTab {
-                    title: "Second".into(),
-                    children: vec![DashboardLayoutItem::Panel(1)],
-                },
-            ],
-        ))],
-    ))]);
-    app.layout = dynamic.layout.clone();
+    dynamic.layout = DashboardModel::from_spec(DashboardSpec {
+        layout: DashboardLayout::new(vec![DashboardLayoutItem::Row(DashboardRow::new(
+            RowId(0),
+            "Outer",
+            false,
+            false,
+            vec![DashboardLayoutItem::Tabs(DashboardTabs::new(
+                TabGroupId(0),
+                vec![
+                    DashboardTab {
+                        title: "First".into(),
+                        children: vec![DashboardLayoutItem::AutoGrid(DashboardAutoGrid {
+                            options: AutoGridOptions::default(),
+                            items: test_items(vec![0]),
+                        })],
+                    },
+                    DashboardTab {
+                        title: "Second".into(),
+                        children: vec![DashboardLayoutItem::panel(1)],
+                    },
+                ],
+            ))],
+        ))]),
+        ..Default::default()
+    });
+    *app.layout.test_layout_mut() = dynamic.layout.layout().clone();
     app.reconcile_dynamic();
     assert!(app.visible_panel_indices().is_empty());
     tokio::time::timeout(Duration::from_secs(3), app.refresh())
@@ -230,35 +331,29 @@ async fn local_variable_refresh_obeys_parent_activation_even_when_items_are_hidd
         "inactive tab variable must not be queried"
     );
     assert_eq!(
-        app.variable_state.lookup(2, "scope").unwrap().values,
-        vec!["first-node"]
+        app.variables.lookup(2, "scope").unwrap().values,
+        ["first-node"]
     );
-    assert_eq!(
-        app.variable_state.lookup(3, "scope").unwrap().values,
-        vec!["a"]
-    );
-    let indices = tokio::time::timeout(
-        Duration::from_secs(3),
-        app.activate_tab(TabGroupId::new(0), 1),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    app = crate::app::state::test_support::complete_activation(app, indices.unwrap()).await;
+    assert_eq!(app.variables.lookup(3, "scope").unwrap().values, ["a"]);
+    let indices = tokio::time::timeout(Duration::from_secs(3), app.activate_tab(TabGroupId(0), 1))
+        .await
+        .unwrap()
+        .unwrap();
+    app.refresh_after_activation(indices.unwrap()).await;
     assert_eq!(
         requests.try_recv().unwrap(),
         "up{section=\"second\",parent=\"parent-node\"}"
     );
     assert!(requests.try_recv().is_err());
     assert_eq!(
-        app.variable_state.lookup(2, "scope").unwrap().values,
-        vec!["first-node"]
+        app.variables.lookup(2, "scope").unwrap().values,
+        ["first-node"]
     );
     assert_eq!(
-        app.variable_state.lookup(3, "scope").unwrap().values,
-        vec!["second-node"]
+        app.variables.lookup(3, "scope").unwrap().values,
+        ["second-node"]
     );
-    app.layout.set_row_collapsed(RowId::new(0), true).unwrap();
+    app.layout.set_row_collapsed(RowId(0), true);
     app.refresh().await.unwrap();
     assert!(requests.try_recv().is_err());
     server.abort();

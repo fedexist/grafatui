@@ -1,5 +1,5 @@
 use super::{JsonObject, optional_array_from, require_object_from, require_string_from};
-use crate::dashboard::variables::{Variable, VariableOption};
+use crate::dashboard::{QueryVariable, SavedSelection, VariableDeclaration, VariableOption};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::Value;
 
@@ -24,8 +24,8 @@ pub(super) fn retain(
     spec: &JsonObject,
     kind: &str,
     path: &str,
-    query: Option<crate::grafana::TemplateQueryVar>,
-) -> Result<Variable> {
+    query: Option<QueryVariable>,
+) -> Result<VariableDeclaration> {
     let name = require_string_from(spec, "name", &format!("{path}.name"))?.to_string();
     let (values, texts) = match spec.get("current") {
         None => (vec![], vec![]),
@@ -103,11 +103,8 @@ pub(super) fn retain(
             })
         })
         .transpose()?;
-    Ok(Variable {
+    Ok(VariableDeclaration {
         name,
-        values,
-        texts,
-        options,
         all,
         all_value,
         repeatable: matches!(
@@ -119,8 +116,11 @@ pub(super) fn retain(
                 | "GroupByVariable"
         ),
         query,
-        last_error: None,
-        resolved: false,
+        saved: SavedSelection {
+            values,
+            texts,
+            options,
+        },
     })
 }
 fn custom_options(query: &str) -> Vec<VariableOption> {

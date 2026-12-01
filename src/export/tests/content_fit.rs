@@ -1,5 +1,5 @@
 use super::*;
-use crate::dashboard::autogrid::{AutoGridOptions, DashboardAutoGrid, test_items};
+use crate::dashboard::{AutoGridOptions, DashboardAutoGrid, test_items};
 use crate::dashboard::{DashboardItemId, DashboardLayout, DashboardLayoutItem};
 
 pub(super) fn rows(count: usize) -> Vec<SeriesView> {
@@ -10,20 +10,19 @@ pub(super) fn rows(count: usize) -> Vec<SeriesView> {
             display_name: None,
             value: Some(i as f64),
             points: vec![],
-            visible: true,
         })
         .collect()
 }
-pub(super) fn fitted_app() -> AppState {
-    let mut app = test_app(ExportOptions {
+pub(super) fn fitted_app() -> (AppState, ExportSession) {
+    let (mut app, session) = test_app(ExportOptions {
         dir: test_export_dir("content-fit"),
         format: ExportFormat::Both,
         record_max_frames: 10,
     });
-    app.view_end_ts = 1_783_080_000;
-    app.panels[0].title = "A".into();
-    app.panels[0].panel_type = PanelType::Table;
-    app.panels[0].series = rows(20);
+    app.time.set_view_end_ts(1_783_080_000);
+    app.panels[0].spec_mut().title = "A".into();
+    app.panels[0].spec_mut().panel_type = PanelType::Table;
+    app.panels[0].data.series = rows(20);
     app.apply_layout(DashboardLayout::new(vec![DashboardLayoutItem::AutoGrid(
         DashboardAutoGrid {
             options: AutoGridOptions {
@@ -35,16 +34,16 @@ pub(super) fn fitted_app() -> AppState {
             items: test_items(vec![0]),
         },
     )]));
-    app
+    (app, session)
 }
 
 #[test]
 fn content_fit_export_keeps_last_measured_row() {
-    let mut app = fitted_app();
+    let (mut app, _session) = fitted_app();
     let viewport = Rect::new(0, 0, 100, 40);
-    let rect = ui::visible_dashboard_rects(viewport, &app)[0].rect;
+    let rect = ui::visible_dashboard_rects(viewport, &app.view())[0].rect;
     assert_eq!(rect, Rect::new(1, 4, 98, 24));
-    let svg = render_svg(&app, viewport);
+    let svg = render_svg(&app.view(), viewport);
     for i in 1..=20 {
         assert!(svg.contains(&format!("row{i:02}")), "missing row{i:02}");
     }
@@ -58,42 +57,43 @@ fn content_fit_export_keeps_last_measured_row() {
             .starts_with(b"\x89PNG")
     );
     fs::remove_dir_all(dir).unwrap();
-    app.vertical_scroll = 3;
-    let svg = render_svg(&app, Rect::new(0, 0, 100, 24));
+    app.document_scroll = 3;
+    let svg = render_svg(&app.view(), Rect::new(0, 0, 100, 24));
     assert!(svg.contains("row20"));
     assert!(!svg.contains("row01"));
     assert!(!svg.contains("row09"));
     assert!(svg.contains("row10"));
-    app.vertical_scroll = 0;
-    app.panels[0].series = rows(1);
-    app.panels[0].series[0].name = "<name&>".into();
-    app.panels[0].series[0].value = None;
-    app.panels[0].display.no_value = Some("<missing&>".into());
-    let svg = render_svg(&app, viewport);
+    app.document_scroll = 0;
+    app.panels[0].data.series = rows(1);
+    app.panels[0].data.series[0].name = "<name&>".into();
+    app.panels[0].data.series[0].value = None;
+    app.panels[0].spec_mut().display.no_value = Some("<missing&>".into());
+    let svg = render_svg(&app.view(), viewport);
     assert!(svg.contains("&lt;name&amp;&gt;"));
     assert!(svg.contains("&lt;missing&amp;&gt;"));
-    app.panels[0].series.clear();
-    app.panels[0].last_error = Some("<error&>".into());
-    let svg = render_svg(&app, viewport);
+    app.panels[0].data.series.clear();
+    app.panels[0].data.last_error = Some("<error&>".into());
+    let svg = render_svg(&app.view(), viewport);
     assert!(svg.contains("&lt;error&amp;&gt;"));
 }
 
 #[test]
 fn content_fit_recording_tracks_data_and_resize() {
-    let mut app = fitted_app();
+    let (mut app, mut session) = fitted_app();
     let template = app.panels[0].clone();
     app.panels = (0..4)
         .map(|i| {
             let mut p = template.clone();
-            p.title = ["A", "B", "C", "D"][i].into();
-            p.series = rows([3, 20, 1, 0][i]);
+            p.spec_mut().title = ["A", "B", "C", "D"][i].into();
+            p.data.series = rows([3, 20, 1, 0][i]);
             if i == 2 {
-                p.panel_type = PanelType::Stat;
+                p.spec_mut().panel_type = PanelType::Stat;
             }
             p
         })
         .collect();
-    let DashboardLayoutItem::AutoGrid(group) = &mut app.layout.items[0] else {
+    app.reindex_panels_for_test();
+    let DashboardLayoutItem::AutoGrid(ref mut group) = app.layout.test_layout_mut().items[0] else {
         panic!()
     };
     group.items = test_items(vec![0, 1, 2, 3]);
@@ -105,45 +105,53 @@ fn content_fit_recording_tracks_data_and_resize() {
         (500, 504, 490, 54),
     ] {
         assert!(
-            render_svg(&app, viewport)
+            render_svg(&app.view(), viewport)
                 .contains(&format!(r#"x="{x}" y="{y}" width="{w}" height="{h}""#))
         );
     }
-    let dir = app.export.dir.clone();
-    toggle_recording(&mut app, viewport).unwrap();
-    assert_eq!(app.recording.as_ref().unwrap().frame_count, 1);
-    app.panels[1].series = rows(25);
-    capture_recording_frame(&mut app, viewport).unwrap();
-    assert_eq!(app.recording.as_ref().unwrap().frame_count, 2);
-    app.panels[1].series = rows(1);
-    capture_recording_frame(&mut app, viewport).unwrap();
-    assert_eq!(app.recording.as_ref().unwrap().frame_count, 3);
-    app.selected_item = Some(DashboardItemId::Panel(3));
-    capture_recording_frame(&mut app, Rect::new(0, 0, 140, 48)).unwrap();
-    assert_eq!(app.recording.as_ref().unwrap().frame_count, 4);
-    capture_recording_frame(&mut app, Rect::new(0, 0, 140, 48)).unwrap();
-    assert_eq!(app.recording.as_ref().unwrap().frame_count, 4);
-    stop_recording(&mut app, RecordingCompletionReason::Quit).unwrap();
+
+    toggle_recording(&app.view(), &mut session, viewport).unwrap();
+    let dir = session
+        .recording_dir()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(session.frame_count(), 1);
+    app.panels[1].data.series = rows(25);
+    capture_recording_frame(&app.view(), &mut session, viewport).unwrap();
+    assert_eq!(session.frame_count(), 2);
+    app.panels[1].data.series = rows(1);
+    capture_recording_frame(&app.view(), &mut session, viewport).unwrap();
+    assert_eq!(session.frame_count(), 3);
+    app.navigation
+        .set_selected_item(Some(DashboardItemId::panel(3)));
+    capture_recording_frame(&app.view(), &mut session, Rect::new(0, 0, 140, 48)).unwrap();
+    assert_eq!(session.frame_count(), 4);
+    capture_recording_frame(&app.view(), &mut session, Rect::new(0, 0, 140, 48)).unwrap();
+    assert_eq!(session.frame_count(), 4);
+    stop_recording(&mut session, RecordingCompletionReason::Quit).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn content_fit_export_preserves_numeric_missing_and_threshold_colors() {
-    use crate::app::{ThresholdMode, ThresholdStep, Thresholds};
-    let mut app = fitted_app();
+    use crate::dashboard::panel::{ThresholdMode, ThresholdStep, Thresholds};
+    let (mut app, _session) = fitted_app();
     app.theme.palette[0] = Color::Rgb(1, 2, 3);
     app.theme.text = Color::Rgb(4, 5, 6);
-    app.panels[0].series = rows(3);
-    app.panels[0].series[0].visible = false;
-    app.panels[0].series[2].value = None;
-    app.panels[0].display.no_value = Some("missing".into());
+    app.panels[0].data.series = rows(3);
+    app.panels[0].set_series_visible(0, false);
+    app.panels[0].data.series[2].value = None;
+    app.panels[0].spec_mut().display.no_value = Some("missing".into());
     for fit in [false, true] {
-        let DashboardLayoutItem::AutoGrid(group) = &mut app.layout.items[0] else {
+        let DashboardLayoutItem::AutoGrid(ref mut group) = app.layout.test_layout_mut().items[0]
+        else {
             panic!()
         };
         group.options.fit_content = fit;
-        app.panels[0].thresholds = None;
-        let svg = render_svg(&app, Rect::new(0, 0, 100, 40));
+        app.panels[0].spec_mut().thresholds = None;
+        let svg = render_svg(&app.view(), Rect::new(0, 0, 100, 40));
         assert!(!svg.contains("row01"));
         assert!(
             svg.contains(r##"fill="#010203" font-size="11.0" text-anchor="start">2.00</text>"##),
@@ -152,7 +160,7 @@ fn content_fit_export_preserves_numeric_missing_and_threshold_colors() {
         assert!(
             svg.contains(r##"fill="#040506" font-size="11.0" text-anchor="start">missing</text>"##)
         );
-        app.panels[0].thresholds = Some(Thresholds {
+        app.panels[0].spec_mut().thresholds = Some(Thresholds {
             mode: ThresholdMode::Absolute,
             steps: vec![ThresholdStep {
                 value: None,
@@ -160,7 +168,7 @@ fn content_fit_export_preserves_numeric_missing_and_threshold_colors() {
             }],
             style: None,
         });
-        let svg = render_svg(&app, Rect::new(0, 0, 100, 40));
+        let svg = render_svg(&app.view(), Rect::new(0, 0, 100, 40));
         assert!(
             svg.contains(r##"fill="#070809" font-size="11.0" text-anchor="start">2.00</text>"##)
         );

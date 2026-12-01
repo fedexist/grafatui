@@ -1,5 +1,5 @@
 use super::super::autogrid::project_auto_grid;
-use crate::dashboard::autogrid::{AutoGridItem, AutoGridOptions, test_items};
+use crate::dashboard::{AutoGridItem, AutoGridOptions, test_items};
 
 #[test]
 fn content_fit_solver_bounds_overrides_and_wide_coordinates() {
@@ -10,7 +10,9 @@ fn content_fit_solver_bounds_overrides_and_wide_coordinates() {
         ..Default::default()
     };
     let items = test_items(vec![0, 1, 2, 3]);
-    let measure = |index, _| [Some(7), Some(24), None, Some(3)][index];
+    let measure = |index: &crate::dashboard::PanelId, _| {
+        [Some(7), Some(24), None, Some(3)][index.source_index()]
+    };
     for (width, height, fill, extent, ys) in [
         (98, 41, false, 42, vec![0, 0, 24, 24]),
         (138, 41, false, 27, vec![0, 0, 0, 24]),
@@ -46,16 +48,19 @@ fn content_fit_solver_bounds_overrides_and_wide_coordinates() {
     options.fit_content = false;
     let items = [
         AutoGridItem {
-            index: 0,
+            id: crate::dashboard::PanelId::source(0),
             fit_content: Some(true),
+            ..Default::default()
         },
         AutoGridItem {
-            index: 1,
+            id: crate::dashboard::PanelId::source(1),
             fit_content: None,
+            ..Default::default()
         },
         AutoGridItem {
-            index: 2,
+            id: crate::dashboard::PanelId::source(2),
             fit_content: Some(true),
+            ..Default::default()
         },
     ];
     let p = project_auto_grid(0, 135, 0, 0, &options, &items, measure);
@@ -74,8 +79,9 @@ fn content_fit_solver_bounds_overrides_and_wide_coordinates() {
         0,
         &options,
         &[AutoGridItem {
-            index: 0,
+            id: crate::dashboard::PanelId::source(0),
             fit_content: Some(false),
+            ..Default::default()
         }],
         measure,
     );

@@ -14,41 +14,49 @@
  * limitations under the License.
  */
 
-use crate::app::{AppState, PanelState};
+use crate::app::{DashboardView, PanelRuntime};
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Gauge},
 };
 
-pub(super) fn render_gauge(frame: &mut Frame, area: Rect, p: &PanelState, app: &AppState) {
-    let theme = &app.theme;
+pub(super) fn render_gauge(
+    frame: &mut Frame,
+    area: Rect,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
+) {
+    let theme = app.theme;
 
     // Preserve the first available value across visible series. If every
     // visible series is null, retain its name and display Grafana's noValue.
     let available_value = p
+        .data
         .series
         .iter()
-        .filter(|s| s.visible)
+        .filter(|s| p.series_visible(s))
         .find_map(|s| s.value.map(|value| (value, s.label().to_string())));
-    let has_null_visible_value = available_value.is_none() && p.series.iter().any(|s| s.visible);
+    let has_null_visible_value =
+        available_value.is_none() && p.data.series.iter().any(|s| p.series_visible(s));
     let (value, name, value_label) = match available_value {
-        Some((value, name)) => (value, name, p.display.format_value(Some(value))),
-        None => match p.series.iter().find(|s| s.visible) {
+        Some((value, name)) => (value, name, p.spec.display.format_value(Some(value))),
+        None => match p.data.series.iter().find(|s| p.series_visible(s)) {
             Some(series) => (
                 0.0,
                 series.label().to_string(),
-                p.display.format_value(None),
+                p.spec.display.format_value(None),
             ),
             None => (
                 0.0,
                 "No data".to_string(),
-                p.display.format_value(Some(0.0)),
+                p.spec.display.format_value(Some(0.0)),
             ),
         },
     };
 
-    let min = p.min.unwrap_or(0.0);
+    let min = p.spec.min.unwrap_or(0.0);
     let max = p
+        .spec
         .max
         .unwrap_or(if value > 100.0 { value * 1.2 } else { 100.0 });
 

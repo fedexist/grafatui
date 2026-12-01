@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-use super::labels::PlotBounds;
-use super::overlay::{is_blank_cell, overlay_cell_if_blank_or_weak_area_fill};
-use crate::app::{PanelState, ThresholdMode};
+use super::canvas::{PlotBounds, is_blank_cell, overlay_cell_if_blank_or_weak_area_fill};
+use crate::app::PanelRuntime;
+use crate::dashboard::panel::ThresholdMode;
 use ratatui::{prelude::*, widgets::GraphType};
 
 pub(super) struct ThresholdRenderData {
@@ -25,14 +25,14 @@ pub(super) struct ThresholdRenderData {
 }
 
 pub(super) fn prepare_thresholds(
-    panel: &PanelState,
+    panel: &PanelRuntime,
     marker_name: &str,
     x_bounds: [f64; 2],
 ) -> ThresholdRenderData {
     let mut datasets = Vec::new();
     let mut labels = Vec::new();
 
-    let Some(thresholds) = &panel.thresholds else {
+    let Some(thresholds) = &panel.spec.thresholds else {
         return ThresholdRenderData { datasets, labels };
     };
 
@@ -41,8 +41,8 @@ pub(super) fn prepare_thresholds(
         let threshold_value = match thresholds.mode {
             ThresholdMode::Absolute => value,
             ThresholdMode::Percentage => {
-                let min = panel.min.unwrap_or(0.0);
-                let max = panel.max.unwrap_or(100.0);
+                let min = panel.spec.min.unwrap_or(0.0);
+                let max = panel.spec.max.unwrap_or(100.0);
                 min + (value / 100.0) * (max - min)
             }
         };

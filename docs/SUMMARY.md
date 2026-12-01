@@ -12,3 +12,9 @@
 - [Examples](examples.md)
 - [Grafana Compatibility](grafana-compatibility.md)
 - [Troubleshooting](troubleshooting.md)
+
+---
+
+# Contributor Appendix
+
+- [Architecture](appendix/architecture.md)

@@ -17,21 +17,25 @@
 mod annotations;
 mod autogrid;
 mod bounds;
+mod canvas;
 mod labels;
-mod overlay;
 mod thresholds;
 
 use annotations::{active_cluster, render_annotation_clusters, terminal_clusters};
 use autogrid::{build_autogrid_datasets, calculate_time_grid_ticks, calculate_value_grid_ticks};
-use labels::{
-    PlotBounds, YLabelArea, YLabelContext, render_autogrid_time_labels,
-    render_intermediate_y_labels, y_label_width,
+use canvas::{
+    PlotBounds, merge_overlay_buffer, merge_overlay_buffer_preserving_data, point_to_braille_cell,
 };
-use overlay::{merge_overlay_buffer, merge_overlay_buffer_preserving_data};
+use labels::{
+    YLabelArea, YLabelContext, render_autogrid_time_labels, render_intermediate_y_labels,
+    y_label_width,
+};
 use thresholds::{prepare_thresholds, render_raw_threshold_lines, threshold_marker};
 
 use crate::annotations::format_cluster_detail_lines;
-use crate::app::{AppState, PanelState};
+#[cfg(test)]
+use crate::app::AppState;
+use crate::app::{DashboardView, PanelRuntime};
 use crate::ui::format::{format_axis_time, get_hash_color};
 use ratatui::{
     prelude::*,
@@ -41,17 +45,17 @@ use std::collections::HashMap;
 
 pub(crate) use bounds::calculate_y_bounds;
 
-fn graph_type_for_draw_style(draw_style: crate::app::GraphDrawStyle) -> GraphType {
+fn graph_type_for_draw_style(draw_style: crate::dashboard::panel::GraphDrawStyle) -> GraphType {
     match draw_style {
-        crate::app::GraphDrawStyle::Line => GraphType::Line,
-        crate::app::GraphDrawStyle::Points => GraphType::Scatter,
-        crate::app::GraphDrawStyle::Bars => GraphType::Bar,
+        crate::dashboard::panel::GraphDrawStyle::Line => GraphType::Line,
+        crate::dashboard::panel::GraphDrawStyle::Points => GraphType::Scatter,
+        crate::dashboard::panel::GraphDrawStyle::Bars => GraphType::Bar,
     }
 }
 
-fn should_overlay_points(options: &crate::app::GraphOptions) -> bool {
-    options.show_points == crate::app::GraphPointMode::Always
-        && options.draw_style != crate::app::GraphDrawStyle::Points
+fn should_overlay_points(options: &crate::dashboard::panel::GraphOptions) -> bool {
+    options.show_points == crate::dashboard::panel::GraphPointMode::Always
+        && options.draw_style != crate::dashboard::panel::GraphDrawStyle::Points
 }
 
 fn area_fill_baseline(y_bounds: [f64; 2]) -> f64 {
@@ -62,8 +66,8 @@ fn area_fill_baseline(y_bounds: [f64; 2]) -> f64 {
     }
 }
 
-fn is_y_axis_hidden(options: &crate::app::GraphOptions) -> bool {
-    options.axis_placement == crate::app::GraphAxisPlacement::Hidden
+fn is_y_axis_hidden(options: &crate::dashboard::panel::GraphOptions) -> bool {
+    options.axis_placement == crate::dashboard::panel::GraphAxisPlacement::Hidden
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,46 +117,6 @@ fn chart_y_label_width(labels: &[Span<'_>]) -> u16 {
         .unwrap_or_default()
 }
 
-fn point_to_braille_cell(
-    x: f64,
-    y: f64,
-    x_bounds: [f64; 2],
-    y_bounds: [f64; 2],
-    plot: PlotBounds,
-) -> Option<(u16, u16)> {
-    if !x.is_finite()
-        || !y.is_finite()
-        || !x_bounds[0].is_finite()
-        || !x_bounds[1].is_finite()
-        || !y_bounds[0].is_finite()
-        || !y_bounds[1].is_finite()
-        || x < x_bounds[0]
-        || x > x_bounds[1]
-        || y < y_bounds[0]
-        || y > y_bounds[1]
-        || x_bounds[1] <= x_bounds[0]
-        || y_bounds[1] <= y_bounds[0]
-        || plot.right <= plot.left
-        || plot.bottom < plot.top
-    {
-        return None;
-    }
-
-    let plot_width = plot.right.saturating_sub(plot.left);
-    let plot_height = plot.bottom.saturating_sub(plot.top).saturating_add(1);
-    let x_resolution = f64::from(plot_width) * 2.0;
-    let y_resolution = f64::from(plot_height) * 4.0;
-
-    let braille_x =
-        ((x - x_bounds[0]) * (x_resolution - 1.0) / (x_bounds[1] - x_bounds[0])).round() as u16;
-    let braille_y =
-        ((y_bounds[1] - y) * (y_resolution - 1.0) / (y_bounds[1] - y_bounds[0])).round() as u16;
-
-    let cell_x = plot.left.saturating_add(braille_x / 2);
-    let cell_y = plot.top.saturating_add(braille_y / 4);
-    (cell_x < plot.right && cell_y <= plot.bottom).then_some((cell_x, cell_y))
-}
-
 fn render_forced_point_markers(
     frame: &mut Frame,
     markers: &[(f64, f64, Color)],
@@ -176,20 +140,20 @@ pub(super) fn render_graph_panel(
     frame: &mut Frame,
     area: Rect,
     panel_index: usize,
-    p: &PanelState,
-    app: &AppState,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
     cursor_x: Option<f64>,
     is_selected: bool,
 ) -> Option<Vec<crate::annotations::AnnotationEvent>> {
-    let theme = &app.theme;
-    let use_hash_colors = p.series.len() > theme.palette.len();
+    let theme = app.theme;
+    let use_hash_colors = p.data.series.len() > theme.palette.len();
     // Determine x bounds from the last refreshed query window.
-    let (start, now) = app.time_bounds();
-    let annotation_events = if p.panel_type == crate::app::PanelType::Graph {
+    let (start, now) = crate::app::view_time_bounds(app);
+    let annotation_events = if p.spec.panel_type == crate::dashboard::panel::PanelType::Graph {
         app.annotations.events_for_panel(
             crate::annotations::AnnotationPanelContext {
                 index: panel_index,
-                title: &p.title,
+                title: &p.spec.title,
             },
             [start, now],
         )
@@ -200,7 +164,8 @@ pub(super) fn render_graph_panel(
 
     // If inspecting, find values at cursor
     let cursor_values: HashMap<String, f64> = if let Some(cx) = cursor_x {
-        p.series
+        p.data
+            .series
             .iter()
             .filter_map(|s| {
                 // Find point closest to cursor_x
@@ -212,7 +177,9 @@ pub(super) fn render_graph_panel(
 
                 if let Some((ts, val)) = closest {
                     // Only consider if within reasonable distance (e.g. 2 steps)
-                    if (ts - cx).abs() <= app.default_intervals().step.as_secs_f64() * 2.0 {
+                    if (ts - cx).abs()
+                        <= crate::app::view_default_intervals(app).step.as_secs_f64() * 2.0
+                    {
                         Some((s.name.clone(), *val))
                     } else {
                         None
@@ -229,7 +196,7 @@ pub(super) fn render_graph_panel(
     // Split inner area into chart and legend
     // If we have series or annotations, reserve space for legend or annotation details.
     let legend_height =
-        if (!p.series.is_empty() || !annotation_events.is_empty()) && area.height > 5 {
+        if (!p.data.series.is_empty() || !annotation_events.is_empty()) && area.height > 5 {
             2
         } else {
             0
@@ -245,7 +212,7 @@ pub(super) fn render_graph_panel(
 
     // Calculate y_bounds once
     let y_bounds = calculate_y_bounds(p);
-    let show_autogrid = app.autogrid_enabled && p.autogrid.unwrap_or(true);
+    let show_autogrid = app.view_options.autogrid_enabled() && p.spec.autogrid.unwrap_or(true);
     let graph_options = p.graph_options();
     let hide_y_axis = is_y_axis_hidden(&graph_options);
 
@@ -257,11 +224,11 @@ pub(super) fn render_graph_panel(
 
     // Declare helper datasets to extend their lifetimes
     let mut cursor_dataset = vec![];
-    let threshold_data = prepare_thresholds(p, &app.threshold_marker, [start, now]);
+    let threshold_data = prepare_thresholds(p, app.threshold_marker, [start, now]);
     let mut threshold_overlay_datasets = Vec::new();
 
     if !app.threshold_marker.ends_with("line") {
-        let (marker, graph_type) = threshold_marker(&app.threshold_marker);
+        let (marker, graph_type) = threshold_marker(app.threshold_marker);
         for (i, (_, color)) in threshold_data.labels.iter().enumerate() {
             threshold_overlay_datasets.push(
                 Dataset::default()
@@ -274,21 +241,25 @@ pub(super) fn render_graph_panel(
         }
     }
 
-    for (i, s) in p.series.iter().enumerate() {
+    for (i, s) in p.data.series.iter().enumerate() {
         let color = if use_hash_colors {
             get_hash_color(&s.name)
         } else {
             theme.palette[i % theme.palette.len()]
         };
 
-        let data = if s.visible { s.points.as_slice() } else { &[] };
+        let data = if p.series_visible(s) {
+            s.points.as_slice()
+        } else {
+            &[]
+        };
 
         // For legend display
         let mut name = s.label().to_string();
         if let Some(val) = cursor_values.get(&s.name) {
-            name.push_str(&format!(" ({})", p.display.format_value(Some(*val))));
+            name.push_str(&format!(" ({})", p.spec.display.format_value(Some(*val))));
         } else if let Some(val) = s.value {
-            name.push_str(&format!(" ({})", p.display.format_value(Some(val))));
+            name.push_str(&format!(" ({})", p.spec.display.format_value(Some(val))));
         }
         if name.is_empty() {
             name = format!("Series {}", i);
@@ -308,7 +279,7 @@ pub(super) fn render_graph_panel(
             .style(Style::default().fg(color))
             .data(data);
         let is_area_filled = graph_options.fill_opacity.unwrap_or(0) > 0
-            && graph_options.draw_style == crate::app::GraphDrawStyle::Line;
+            && graph_options.draw_style == crate::dashboard::panel::GraphDrawStyle::Line;
         if is_area_filled || strong_data_mask_mode == StrongDataMaskMode::AllDrawStyles {
             strong_data_datasets.push(
                 Dataset::default()
@@ -385,11 +356,11 @@ pub(super) fn render_graph_panel(
 
     if !hide_y_axis {
         y_labels[0] = Span::styled(
-            p.display.format_number(y_bounds[0]),
+            p.spec.display.format_number(y_bounds[0]),
             Style::default().fg(theme.text),
         );
         y_labels[y_axis_height - 1] = Span::styled(
-            p.display.format_number(y_bounds[1]),
+            p.spec.display.format_number(y_bounds[1]),
             Style::default().fg(theme.text),
         );
     }
@@ -402,7 +373,7 @@ pub(super) fn render_graph_panel(
             &y_labels,
             &autogrid_value_ticks,
             &threshold_data.labels,
-            &p.display,
+            &p.spec.display,
         )
     };
     let chart_y_labels = if hide_y_axis {
@@ -513,7 +484,7 @@ pub(super) fn render_graph_panel(
 
     render_raw_threshold_lines(
         frame,
-        &app.threshold_marker,
+        app.threshold_marker,
         &threshold_data.labels,
         y_bounds,
         plot_bounds,
@@ -585,7 +556,7 @@ pub(super) fn render_graph_panel(
                 y_bounds,
                 autogrid_ticks: &autogrid_value_ticks,
                 threshold_labels: &threshold_data.labels,
-                display: &p.display,
+                display: &p.spec.display,
                 color: app.autogrid_color,
             },
         );
@@ -630,12 +601,12 @@ pub(super) fn render_graph_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{
+    use crate::app::SeriesView;
+    use crate::app::Theme;
+    use crate::dashboard::panel::{
         GraphAxisPlacement, GraphDrawStyle, GraphOptions, GraphPointMode, GraphStackingMode,
-        PanelOptions, PanelType, QueryMode, SeriesView, YAxisMode,
+        PanelOptions, PanelType, QueryMode,
     };
-    use crate::export::ExportOptions;
-    use crate::theme::Theme;
     use ratatui::{Terminal, backend::TestBackend};
     use std::time::Duration;
 
@@ -702,7 +673,7 @@ mod tests {
     fn comprehensive_strong_data_mask_requires_visible_routed_annotations() {
         let mut disabled = area_fill_app(area_fill_panel());
         disabled.annotations = crate::annotations::AnnotationState::from_path(None);
-        let disabled_events = routed_annotation_events(&disabled);
+        let disabled_events = routed_annotation_events(&mut disabled);
         assert!(disabled_events.is_empty());
         assert_eq!(
             strong_data_mask_mode(&disabled_events),
@@ -714,7 +685,7 @@ mod tests {
             crate::annotations::test_event_at(50.0, "hidden"),
         ]);
         hidden.annotations.toggle_visibility();
-        let hidden_events = routed_annotation_events(&hidden);
+        let hidden_events = routed_annotation_events(&mut hidden);
         assert!(hidden_events.is_empty());
         assert_eq!(
             strong_data_mask_mode(&hidden_events),
@@ -725,7 +696,7 @@ mod tests {
         outside.annotations = crate::annotations::AnnotationState::from_events_for_test(vec![
             crate::annotations::test_event_at(101.0, "outside"),
         ]);
-        let outside_events = routed_annotation_events(&outside);
+        let outside_events = routed_annotation_events(&mut outside);
         assert!(outside_events.is_empty());
         assert_eq!(
             strong_data_mask_mode(&outside_events),
@@ -736,7 +707,7 @@ mod tests {
         visible.annotations = crate::annotations::AnnotationState::from_events_for_test(vec![
             crate::annotations::test_event_at(50.0, "visible"),
         ]);
-        let visible_events = routed_annotation_events(&visible);
+        let visible_events = routed_annotation_events(&mut visible);
         assert_eq!(
             strong_data_mask_mode(&visible_events),
             StrongDataMaskMode::AllDrawStyles
@@ -811,47 +782,33 @@ mod tests {
         );
     }
 
-    fn area_fill_panel() -> PanelState {
-        PanelState {
-            title: "area".to_string(),
-            exprs: vec![],
-            legends: vec![],
-            query_modes: vec![QueryMode::Range],
-            series: vec![SeriesView {
-                query_index: 0,
-                name: "filled".to_string(),
-                display_name: None,
-                value: Some(8.0),
-                points: vec![(0.0, 8.0), (50.0, 8.0), (100.0, 8.0)],
-                visible: true,
-            }],
-            last_error: None,
-            notices: Default::default(),
-            last_url: None,
-            last_samples: 3,
-            grid: None,
-            y_axis_mode: YAxisMode::Auto,
-            panel_type: PanelType::Graph,
-            thresholds: None,
-            min: Some(0.0),
-            max: Some(10.0),
-            autogrid: Some(true),
-            display: crate::ui::DisplayFormat::default(),
-            display_name_template: None,
-            options: PanelOptions::Graph(GraphOptions {
-                draw_style: GraphDrawStyle::Line,
-                show_points: GraphPointMode::Never,
-                fill_opacity: Some(30),
-                axis_placement: GraphAxisPlacement::Visible,
-                line_interpolation: None,
-                stacking: GraphStackingMode::Off,
-            }),
-            resolution: Default::default(),
-        }
+    fn area_fill_panel() -> PanelRuntime {
+        let mut panel = crate::app::test_runtime("area");
+        panel.spec_mut().query_modes = vec![QueryMode::Range];
+        panel.spec_mut().min = Some(0.0);
+        panel.spec_mut().max = Some(10.0);
+        panel.spec_mut().autogrid = Some(true);
+        panel.spec_mut().options = PanelOptions::Graph(GraphOptions {
+            draw_style: GraphDrawStyle::Line,
+            show_points: GraphPointMode::Never,
+            fill_opacity: Some(30),
+            axis_placement: GraphAxisPlacement::Visible,
+            line_interpolation: None,
+            stacking: GraphStackingMode::Off,
+        });
+        panel.data.series = vec![SeriesView {
+            query_index: 0,
+            name: "filled".to_string(),
+            display_name: None,
+            value: Some(8.0),
+            points: vec![(0.0, 8.0), (50.0, 8.0), (100.0, 8.0)],
+        }];
+        panel.data.last_samples = 3;
+        panel
     }
 
-    fn area_fill_app(panel: PanelState) -> AppState {
-        let mut app = AppState::new(
+    fn area_fill_app(panel: PanelRuntime) -> AppState {
+        let mut app = AppState::new_test(
             crate::prom::PromClient::new("http://localhost:9090".to_string()),
             Duration::from_secs(100),
             Duration::from_secs(5),
@@ -861,19 +818,18 @@ mod tests {
             0,
             Theme::default(),
             "dashed-line".to_string(),
-            ExportOptions::default(),
         );
-        app.view_end_ts = 100;
+        app.time.set_view_end_ts(100);
         app.autogrid_color = Color::Red;
         app
     }
 
-    fn routed_annotation_events(app: &AppState) -> Vec<&crate::annotations::AnnotationEvent> {
+    fn routed_annotation_events(app: &mut AppState) -> Vec<&crate::annotations::AnnotationEvent> {
         let (start, end) = app.time_bounds();
         app.annotations.events_for_panel(
             crate::annotations::AnnotationPanelContext {
                 index: 0,
-                title: &app.panels[0].title,
+                title: &app.panels[0].spec.title,
             },
             [start, end],
         )
@@ -887,7 +843,15 @@ mod tests {
 
         terminal
             .draw(|frame| {
-                render_graph_panel(frame, Rect::new(0, 0, 80, 20), 0, panel, &app, None, false);
+                render_graph_panel(
+                    frame,
+                    Rect::new(0, 0, 80, 20),
+                    0,
+                    panel,
+                    &app.view(),
+                    None,
+                    false,
+                );
             })
             .unwrap();
 
@@ -928,8 +892,8 @@ mod tests {
     #[test]
     fn test_line_forced_points_are_visible_and_use_line_marker_cells() {
         let mut panel = area_fill_panel();
-        panel.series[0].points = vec![(25.0, 2.0), (50.0, 8.0), (75.0, 4.0)];
-        panel.options = PanelOptions::Graph(GraphOptions {
+        panel.data.series[0].points = vec![(25.0, 2.0), (50.0, 8.0), (75.0, 4.0)];
+        panel.spec_mut().options = PanelOptions::Graph(GraphOptions {
             draw_style: GraphDrawStyle::Line,
             show_points: GraphPointMode::Always,
             fill_opacity: None,
@@ -943,7 +907,15 @@ mod tests {
 
         terminal
             .draw(|frame| {
-                render_graph_panel(frame, Rect::new(0, 0, 80, 20), 0, panel, &app, None, false);
+                render_graph_panel(
+                    frame,
+                    Rect::new(0, 0, 80, 20),
+                    0,
+                    panel,
+                    &app.view(),
+                    None,
+                    false,
+                );
             })
             .unwrap();
 
@@ -962,7 +934,7 @@ mod tests {
             top: chart_area.top(),
             bottom: chart_area.bottom().saturating_sub(2),
         };
-        let expected_cells: std::collections::HashSet<_> = panel.series[0]
+        let expected_cells: std::collections::HashSet<_> = panel.data.series[0]
             .points
             .iter()
             .filter_map(|(x, y)| point_to_braille_cell(*x, *y, [0.0, 100.0], y_bounds, plot))
@@ -985,14 +957,14 @@ mod tests {
     #[test]
     fn targeted_annotation_renders_only_on_matching_title() {
         let mut app = area_fill_app(area_fill_panel());
-        app.panels[0].title = "CPU".to_string();
+        app.panels[0].spec_mut().title = "CPU".to_string();
         let mut deploy = crate::annotations::test_event_at(50.0, "deploy");
         deploy.target = crate::annotations::AnnotationTarget::PanelTitles(
             ["CPU".to_string()].into_iter().collect(),
         );
         app.annotations = crate::annotations::AnnotationState::from_events_for_test(vec![deploy]);
         let mut memory_panel = app.panels[0].clone();
-        memory_panel.title = "Memory".to_string();
+        memory_panel.spec_mut().title = "Memory".to_string();
 
         let mut cpu = Terminal::new(TestBackend::new(80, 20)).unwrap();
         cpu.draw(|frame| {
@@ -1001,7 +973,7 @@ mod tests {
                 Rect::new(0, 0, 80, 20),
                 0,
                 &app.panels[0],
-                &app,
+                &app.view(),
                 None,
                 false,
             );
@@ -1015,7 +987,7 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     1,
                     &memory_panel,
-                    &app,
+                    &app.view(),
                     None,
                     false,
                 );
@@ -1038,7 +1010,7 @@ mod tests {
     #[test]
     fn unknown_panel_preserves_graph_data_but_omits_annotation_markers() {
         let mut app = area_fill_app(area_fill_panel());
-        app.panels[0].panel_type = PanelType::Unknown;
+        app.panels[0].spec_mut().panel_type = PanelType::Unknown;
         app.annotations = crate::annotations::AnnotationState::from_events_for_test(vec![
             crate::annotations::test_event_at(50.0, "deploy"),
         ]);
@@ -1052,7 +1024,7 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     crate::ui::PanelRenderContext::default(),
                     &app.panels[0],
-                    &app,
+                    &app.view(),
                     true,
                     None,
                 );
@@ -1104,7 +1076,7 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     0,
                     &app.panels[0],
-                    &app,
+                    &app.view(),
                     None,
                     false,
                 );
@@ -1125,7 +1097,7 @@ mod tests {
             top: chart_area.top(),
             bottom: chart_area.bottom().saturating_sub(2),
         };
-        let marker_x = labels::value_to_plot_x(50.0, [0.0, 100.0], plot).unwrap();
+        let marker_x = canvas::value_to_plot_x(50.0, [0.0, 100.0], plot).unwrap();
 
         assert_eq!(
             terminal
@@ -1146,7 +1118,7 @@ mod tests {
             crate::annotations::test_event_at(50.1, "rollback"),
             crate::annotations::test_event_at(50.2, "resolved"),
         ]);
-        app.cursor_x = Some(50.0);
+        app.time.set_cursor(50.0);
         let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
 
         terminal
@@ -1156,8 +1128,8 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     0,
                     &app.panels[0],
-                    &app,
-                    app.cursor_x,
+                    &app.view(),
+                    app.time.cursor_x(),
                     false,
                 );
             })
@@ -1177,8 +1149,8 @@ mod tests {
     #[test]
     fn annotation_replaces_vertical_autogrid_but_preserves_standard_line_data() {
         let mut panel = area_fill_panel();
-        panel.series[0].points = vec![(0.0, 8.0), (60.0, 8.0), (100.0, 8.0)];
-        panel.options = PanelOptions::Graph(GraphOptions {
+        panel.data.series[0].points = vec![(0.0, 8.0), (60.0, 8.0), (100.0, 8.0)];
+        panel.spec_mut().options = PanelOptions::Graph(GraphOptions {
             draw_style: GraphDrawStyle::Line,
             show_points: GraphPointMode::Never,
             fill_opacity: None,
@@ -1195,7 +1167,7 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     0,
                     &app.panels[0],
-                    &app,
+                    &app.view(),
                     None,
                     false,
                 );
@@ -1213,7 +1185,7 @@ mod tests {
                     Rect::new(0, 0, 80, 20),
                     0,
                     &app.panels[0],
-                    &app,
+                    &app.view(),
                     None,
                     false,
                 );
@@ -1236,7 +1208,7 @@ mod tests {
             top: chart_area.top(),
             bottom: chart_area.bottom().saturating_sub(2),
         };
-        let marker_x = labels::value_to_plot_x(60.0, [0.0, 100.0], plot).unwrap();
+        let marker_x = canvas::value_to_plot_x(60.0, [0.0, 100.0], plot).unwrap();
         let strong_cell = point_to_braille_cell(60.0, 8.0, [0.0, 100.0], y_bounds, plot).unwrap();
         assert_eq!(
             baseline
@@ -1284,7 +1256,7 @@ mod tests {
             crate::annotations::test_event_at(50.1, "rollback"),
             crate::annotations::test_event_at(50.2, "resolved"),
         ]);
-        app.cursor_x = Some(50.0);
+        app.time.set_cursor(50.0);
         let mut terminal = Terminal::new(TestBackend::new(30, 12)).unwrap();
 
         terminal
@@ -1294,8 +1266,8 @@ mod tests {
                     Rect::new(0, 0, 30, 12),
                     0,
                     &app.panels[0],
-                    &app,
-                    app.cursor_x,
+                    &app.view(),
+                    app.time.cursor_x(),
                     false,
                 );
             })
@@ -1325,7 +1297,7 @@ mod tests {
                 })
                 .collect(),
         );
-        app.cursor_x = Some(50.0);
+        app.time.set_cursor(50.0);
         let width = 36;
         let height = 12;
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -1337,8 +1309,8 @@ mod tests {
                     Rect::new(0, 0, width, height),
                     0,
                     &app.panels[0],
-                    &app,
-                    app.cursor_x,
+                    &app.view(),
+                    app.time.cursor_x(),
                     false,
                 );
             })

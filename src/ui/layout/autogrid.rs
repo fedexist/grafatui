@@ -1,4 +1,4 @@
-use crate::dashboard::autogrid::{AutoGridItem, AutoGridOptions};
+use crate::dashboard::{AutoGridItem, AutoGridOptions, PanelId};
 
 /// Unscrolled document coordinates; convert to Ratatui coordinates after clipping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,9 +9,9 @@ pub(crate) struct LogicalRect {
     pub(crate) height: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AutoGridPanelRect {
-    pub(crate) index: usize,
+    pub(crate) id: PanelId,
     pub(crate) rect: LogicalRect,
     pub(crate) content_fit: bool,
     pub(crate) body_scroll: bool,
@@ -30,7 +30,7 @@ pub(crate) fn project_auto_grid(
     allocated_height: u16,
     options: &AutoGridOptions,
     items: &[AutoGridItem],
-    measure: impl Fn(usize, u16) -> Option<u64>,
+    measure: impl Fn(&PanelId, u16) -> Option<u64>,
 ) -> AutoGridProjection {
     if width == 0 || items.is_empty() {
         return AutoGridProjection::default();
@@ -60,14 +60,14 @@ pub(crate) fn project_auto_grid(
         let natural = item
             .fit_content
             .unwrap_or(options.fit_content)
-            .then(|| measure(item.index, outer_width))
+            .then(|| measure(&item.id, outer_width))
             .flatten();
         let height = natural
             .map(|height| height.max(minimum).min(cap))
             .unwrap_or(baseline);
         tracks[position / columns] = tracks[position / columns].max(height);
         panels.push(AutoGridPanelRect {
-            index: item.index,
+            id: item.id.clone(),
             content_fit: natural.is_some(),
             body_scroll: natural.is_some() && options.max_height.is_some(),
             rect: LogicalRect {

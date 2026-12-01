@@ -1,162 +1,133 @@
-//! Retained Grafana selections and lexical variable scopes.
-use crate::grafana::TemplateQueryVar;
-use std::collections::HashMap;
+//! Immutable variable declarations and lexical scope topology.
+//!
+//! A declaration describes what a variable *is* as imported from a Grafana
+//! dashboard: its name, query, refresh policy, repeatability, all-option
+//! semantics, and the selection saved in the dashboard document. Resolved
+//! options, selections, errors, and classic values are runtime state owned by
+//! `crate::app::variables::VariableRuntime`, which is constructed from these
+//! declarations and never rewrites them.
 
+/// Transparent scope identifier; preserves the existing scope/index semantics.
+pub(crate) type VariableScopeId = usize;
+
+/// A value/text pair for one option of a variable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct VariableOption {
     pub(crate) value: String,
     pub(crate) text: String,
 }
 
+/// When Grafana re-runs a variable query after the dashboard loads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum VariableRefreshPolicy {
+    #[default]
+    OnLoad,
+    OnTimeRangeChange,
+}
+
+/// A Prometheus-backed template variable query.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Variable {
+pub(crate) struct QueryVariable {
+    /// Variable name used in PromQL expressions.
     pub(crate) name: String,
+    /// Prometheus variable query expression.
+    pub(crate) query: String,
+    /// Optional Grafana regex extractor.
+    pub(crate) regex: Option<String>,
+    /// JSON-ish source path for the variable query.
+    pub(crate) query_path: String,
+    /// When the query re-runs after the dashboard loads.
+    pub(crate) refresh: VariableRefreshPolicy,
+}
+
+/// The selection a dashboard document saved for a variable.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SavedSelection {
     pub(crate) values: Vec<String>,
     pub(crate) texts: Vec<String>,
     pub(crate) options: Vec<VariableOption>,
+}
+
+/// One declared variable: immutable semantics plus its saved defaults.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VariableDeclaration {
+    pub(crate) name: String,
+    /// Whether the variable offers Grafana's "All" option.
     pub(crate) all: bool,
+    /// Custom value substituted when "All" is selected.
     pub(crate) all_value: Option<String>,
+    /// Whether repeating panels may expand over this variable's selection.
     pub(crate) repeatable: bool,
-    pub(crate) query: Option<TemplateQueryVar>,
-    pub(crate) last_error: Option<String>,
-    pub(crate) resolved: bool,
+    pub(crate) query: Option<QueryVariable>,
+    /// Selection saved in the dashboard document; seeds the runtime.
+    pub(crate) saved: SavedSelection,
 }
-impl Variable {
-    pub(crate) fn repeat_values(&self) -> Vec<VariableOption> {
-        if self.all {
-            return self
-                .options
-                .iter()
-                .filter(|o| o.value != "$__all")
-                .cloned()
-                .collect();
-        }
-        self.values
-            .iter()
-            .enumerate()
-            .map(|(i, value)| VariableOption {
-                value: value.clone(),
-                text: self.texts.get(i).cloned().unwrap_or_else(|| value.clone()),
-            })
-            .collect()
-    }
-    pub(crate) fn query_value(&self) -> String {
-        if self.all
-            && let Some(value) = &self.all_value
-            && !value.is_empty()
-        {
-            return value.clone();
-        }
-        let values = self.repeat_values();
-        match values.as_slice() {
-            [] if self.all => ".*".to_string(),
-            [] => String::new(),
-            [one] => one.value.clone(),
-            _ => format!(
-                "({})",
-                values
-                    .iter()
-                    .map(|v| regex::escape(&v.value))
-                    .collect::<Vec<_>>()
-                    .join("|")
-            ),
-        }
-    }
-    pub(crate) fn update_options(&mut self, options: Vec<VariableOption>) {
-        self.options = options;
-        if !self.all {
-            let selected: Vec<_> = self
-                .values
-                .iter()
-                .filter_map(|value| self.options.iter().find(|o| &o.value == value).cloned())
-                .collect();
-            let selected = if selected.is_empty() {
-                self.options.first().cloned().into_iter().collect()
-            } else {
-                selected
-            };
-            self.values = selected.iter().map(|o| o.value.clone()).collect();
-            self.texts = selected.into_iter().map(|o| o.text).collect();
-        }
-        self.last_error = None;
-    }
-}
-#[derive(Debug, Clone, Default)]
+
+/// Lexical scope of section-local variables.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct VariableScope {
-    pub(crate) parent: Option<usize>,
-    pub(crate) variables: Vec<Variable>,
+    pub(crate) parent: Option<VariableScopeId>,
+    pub(crate) variables: Vec<VariableDeclaration>,
 }
-#[derive(Debug, Clone)]
-pub(crate) struct VariableState {
+
+/// Immutable variable declarations and scope topology of a dashboard.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VariableDeclarations {
+    /// Scope 0 is the dashboard root; section scopes point at their parent.
     pub(crate) scopes: Vec<VariableScope>,
-    pub(crate) panel_scopes: Vec<usize>,
-    pub(crate) overrides: HashMap<String, String>,
+    /// Panel index to the scope declaring its section-local variables.
+    pub(crate) panel_scopes: Vec<VariableScopeId>,
+    /// Classic (flat) query variables from `templating.list`.
+    pub(crate) classic: Vec<QueryVariable>,
 }
-impl Default for VariableState {
+
+impl Default for VariableDeclarations {
     fn default() -> Self {
         Self {
             scopes: vec![VariableScope::default()],
             panel_scopes: Vec::new(),
-            overrides: HashMap::new(),
+            classic: Vec::new(),
         }
     }
 }
-impl VariableState {
-    pub(crate) fn has_variables(&self) -> bool {
-        self.scopes.iter().any(|s| !s.variables.is_empty())
-    }
-    pub(crate) fn lookup(&self, mut scope: usize, name: &str) -> Option<&Variable> {
+
+impl VariableDeclarations {
+    /// The declaration a scope chain lookup finds for `name`.
+    #[cfg(test)]
+    pub(crate) fn declaration(
+        &self,
+        mut scope: VariableScopeId,
+        name: &str,
+    ) -> Option<&VariableDeclaration> {
         loop {
             let current = self.scopes.get(scope)?;
-            if let Some(v) = current.variables.iter().rev().find(|v| v.name == name) {
-                return Some(v);
+            if let Some(found) = current
+                .variables
+                .iter()
+                .rev()
+                .find(|variable| variable.name == name)
+            {
+                return Some(found);
             }
             scope = current.parent?;
         }
     }
-    pub(crate) fn scope_values(
-        &self,
-        scope: usize,
-        fallback: &HashMap<String, String>,
-    ) -> HashMap<String, String> {
-        let mut values = match self.scopes.get(scope).and_then(|s| s.parent) {
-            Some(parent) => self.scope_values(parent, fallback),
-            None => fallback.clone(),
-        };
-        if let Some(s) = self.scopes.get(scope) {
-            for v in &s.variables {
-                values.insert(
-                    v.name.clone(),
-                    if scope == 0 {
-                        self.overrides
-                            .get(&v.name)
-                            .cloned()
-                            .unwrap_or_else(|| v.query_value())
-                    } else {
-                        v.query_value()
-                    },
-                );
-            }
+
+    /// Variable names visible in `scope`: its own and every ancestor's.
+    pub(crate) fn names_in_scope(&self, mut scope: VariableScopeId) -> Vec<&str> {
+        let mut names = Vec::new();
+        while let Some(current) = self.scopes.get(scope) {
+            names.extend(
+                current
+                    .variables
+                    .iter()
+                    .map(|variable| variable.name.as_str()),
+            );
+            scope = match current.parent {
+                Some(parent) => parent,
+                None => break,
+            };
         }
-        values
-    }
-    pub(crate) fn repeat_values(&self, scope: usize, name: &str) -> Option<Vec<VariableOption>> {
-        let v = self.lookup(scope, name)?;
-        if !v.repeatable {
-            return None;
-        }
-        // CLI/config overrides select the root variable, without rewriting section bindings.
-        if self.scopes[0]
-            .variables
-            .iter()
-            .any(|root| std::ptr::eq(root, v))
-            && let Some(value) = self.overrides.get(name)
-        {
-            return Some(vec![VariableOption {
-                value: value.clone(),
-                text: value.clone(),
-            }]);
-        }
-        Some(v.repeat_values())
+        names
     }
 }

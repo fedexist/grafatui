@@ -2,7 +2,7 @@ use super::layout::centered_rect;
 use crate::annotations::{
     AnnotationModal, ClusterModalState, TagFilterModalState, format_event_time, visible_range,
 };
-use crate::app::AppState;
+use crate::app::DashboardView;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect, Size},
@@ -42,7 +42,7 @@ pub(crate) fn annotation_cluster_page_size(size: Size) -> usize {
     usize::from(cluster_chunks(inner)[1].height).max(1)
 }
 
-pub(crate) fn render_annotation_modal(frame: &mut Frame, app: &AppState) {
+pub(crate) fn render_annotation_modal(frame: &mut Frame, app: &DashboardView<'_>) {
     let Some(modal) = app.annotation_modal.as_ref() else {
         return;
     };
@@ -55,14 +55,19 @@ pub(crate) fn render_annotation_modal(frame: &mut Frame, app: &AppState) {
     }
 }
 
-fn modal_block<'a>(title: &'a str, app: &AppState) -> Block<'a> {
+fn modal_block<'a>(title: &'a str, app: &DashboardView<'_>) -> Block<'a> {
     Block::default()
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(app.theme.border_selected))
 }
 
-fn render_cluster_modal(frame: &mut Frame, area: Rect, state: &ClusterModalState, app: &AppState) {
+fn render_cluster_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &ClusterModalState,
+    app: &DashboardView<'_>,
+) {
     frame.render_widget(modal_block(" Annotation cluster ", app), area);
     let inner = area.inner(Margin {
         vertical: 1,
@@ -127,7 +132,7 @@ fn render_tag_filter_modal(
     frame: &mut Frame,
     area: Rect,
     state: &TagFilterModalState,
-    app: &AppState,
+    app: &DashboardView<'_>,
 ) {
     frame.render_widget(modal_block(" Filter annotations by tag ", app), area);
     let inner = area.inner(Margin {
@@ -176,14 +181,13 @@ mod tests {
     use super::*;
     use crate::annotations::{AnnotationEvent, AnnotationModal, AnnotationTarget, TagFilter};
     use crate::app::AppState;
-    use crate::export::ExportOptions;
+    use crate::app::Theme;
     use crate::prom::PromClient;
-    use crate::theme::Theme;
     use ratatui::{Terminal, backend::TestBackend};
     use std::time::Duration;
 
     fn test_app() -> AppState {
-        AppState::new(
+        AppState::new_test(
             PromClient::new("http://localhost:9090".to_string()),
             Duration::from_secs(300),
             Duration::from_secs(5),
@@ -193,7 +197,6 @@ mod tests {
             0,
             Theme::default(),
             "dashed-line".to_string(),
-            ExportOptions::default(),
         )
     }
 
@@ -238,7 +241,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
 
         terminal
-            .draw(|frame| render_annotation_modal(frame, &app))
+            .draw(|frame| render_annotation_modal(frame, &app.view()))
             .unwrap();
         let text = buffer_text(&terminal);
 
@@ -265,7 +268,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
 
         terminal
-            .draw(|frame| render_annotation_modal(frame, &app))
+            .draw(|frame| render_annotation_modal(frame, &app.view()))
             .unwrap();
         let text = buffer_text(&terminal);
         let deploy = text.find("[x] deploy").unwrap();
@@ -303,7 +306,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
 
         terminal
-            .draw(|frame| render_annotation_modal(frame, &app))
+            .draw(|frame| render_annotation_modal(frame, &app.view()))
             .unwrap();
 
         let buffer = terminal.backend().buffer();

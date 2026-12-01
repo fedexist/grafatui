@@ -50,7 +50,7 @@ fn content_fit_import_retains_overrides_after_skips() {
                 serde_json::json!([]);
         }
         let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
-        let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.layout.items[0]
+        let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.spec.layout.items[0]
         else {
             panic!()
         };
@@ -58,13 +58,14 @@ fn content_fit_import_retains_overrides_after_skips() {
             group
                 .items
                 .iter()
-                .map(|i| (i.index, i.fit_content))
+                .map(|i| (i.id.source_index(), i.fit_content))
                 .collect::<Vec<_>>(),
             vec![(0, None), (1, Some(true)), (2, Some(false))]
         );
         assert_eq!(
             imported
-                .queries
+                .spec
+                .panels
                 .iter()
                 .map(|q| q.title.as_str())
                 .collect::<Vec<_>>(),
@@ -75,12 +76,13 @@ fn content_fit_import_retains_overrides_after_skips() {
     json["spec"]["layout"]["spec"]["items"][1]["spec"]["element"]["name"] = serde_json::json!("A");
     json["spec"]["layout"]["spec"]["items"][1]["spec"]["fitContent"] = serde_json::json!(false);
     let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
-    let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.layout.items[0] else {
+    let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.spec.layout.items[0]
+    else {
         panic!()
     };
     assert_eq!(group.items[0].fit_content, None);
     assert_eq!(group.items[1].fit_content, Some(false));
-    assert_eq!(imported.queries[0].title, imported.queries[1].title);
+    assert_eq!(imported.spec.panels[0].title, imported.spec.panels[1].title);
 }
 
 #[test]

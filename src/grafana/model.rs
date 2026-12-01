@@ -23,7 +23,7 @@ pub(super) enum LayoutNode {
 
 #[derive(Debug)]
 pub(super) struct AutoGrid {
-    pub(super) options: crate::dashboard::autogrid::AutoGridOptions,
+    pub(super) options: crate::dashboard::AutoGridOptions,
     pub(super) items: Vec<AutoGridItem>,
 }
 
@@ -54,7 +54,7 @@ pub(super) struct Row {
 
 #[derive(Debug)]
 pub(super) struct Variable {
-    pub(super) retained: Option<crate::dashboard::variables::Variable>,
+    pub(super) retained: Option<crate::dashboard::VariableDeclaration>,
     pub(super) name: String,
     pub(super) kind: Option<String>,
     pub(super) current: Option<VariableCurrent>,
@@ -188,7 +188,7 @@ pub(super) struct ThresholdStep {
 
 #[derive(Debug)]
 pub(super) struct AutoGridItem {
-    pub(super) behavior: crate::dashboard::autogrid::AutoGridBehavior,
+    pub(super) behavior: crate::dashboard::AutoGridBehavior,
     pub(super) panel: Panel,
     pub(super) fit_content: Option<bool>,
 }

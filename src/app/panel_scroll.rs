@@ -1,4 +1,12 @@
 //! Persistent panel body state, independent of dashboard scrolling.
+//!
+//! This module owns scroll offsets keyed by stable panel identity. It consumes
+//! geometry supplied by the caller, so it depends on neither `AppState` nor the
+//! UI layer.
+
+use crate::dashboard::PanelId;
+use std::collections::{HashMap, HashSet};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PanelBodyIdentity {
     Table,
@@ -11,19 +19,13 @@ pub(crate) struct PanelBodyScroll {
     pub(crate) offset: u64,
 }
 
-use super::{AppState, PanelState};
-use crate::ui;
-use ratatui::layout::Rect;
-
-fn body_identity(panel: &PanelState) -> PanelBodyIdentity {
-    if panel.series.is_empty() {
-        panel
-            .last_error
-            .clone()
-            .map_or(PanelBodyIdentity::Table, PanelBodyIdentity::Error)
-    } else {
-        PanelBodyIdentity::Table
-    }
+/// Geometry for one scrollable panel body, supplied by the layout layer.
+#[derive(Debug, Clone)]
+pub(crate) struct PanelBodyGeometry {
+    pub(crate) id: PanelId,
+    pub(crate) identity: PanelBodyIdentity,
+    pub(crate) capacity: u16,
+    pub(crate) max_local_offset: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -36,48 +38,112 @@ pub(crate) enum BodyScrollAction {
     End,
 }
 
-/// Refresh visible identities and bounds without changing focus or document scroll.
-pub(crate) fn reconcile_panel_body_scroll(viewport: Rect, app: &mut AppState) {
-    app.panel_body_scroll
-        .retain(|index, _| *index < app.panels.len());
-    for body in ui::panel_body_viewports(viewport, app) {
-        let panel = &app.panels[body.index];
-        let current = body_identity(panel);
-        let state = app
-            .panel_body_scroll
-            .entry(body.index)
-            .or_insert_with(|| PanelBodyScroll {
-                identity: current.clone(),
-                offset: 0,
-            });
-        if state.identity != current {
-            state.identity = current;
-            state.offset = 0;
-        }
-        if body.metrics.capacity > 0 {
-            state.offset = state.offset.min(body.metrics.max_local_offset());
-        }
-    }
+/// Scroll offsets for scrollable panel bodies.
+///
+/// Document-level scroll is interaction state owned by `AppState`; this type
+/// keeps only body offsets keyed by stable panel identity.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PanelScrollState {
+    bodies: HashMap<PanelId, PanelBodyScroll>,
 }
 
-/// Scroll the selected body when it has capacity; input routing decides ownership.
-pub(crate) fn scroll_selected_body(viewport: Rect, app: &mut AppState, action: BodyScrollAction) {
-    reconcile_panel_body_scroll(viewport, app);
-    let Some(body) = ui::panel_body_viewports(viewport, app)
-        .into_iter()
-        .find(|b| Some(b.index) == app.selected_panel_index() && b.metrics.capacity > 0)
-    else {
-        return;
-    };
-    let state = app.panel_body_scroll.get_mut(&body.index).unwrap();
-    let maximum = body.metrics.max_local_offset();
-    let page = u64::from(body.metrics.capacity);
-    state.offset = match action {
-        BodyScrollAction::Up => state.offset.saturating_sub(1),
-        BodyScrollAction::Down => state.offset.saturating_add(1).min(maximum),
-        BodyScrollAction::PageUp => state.offset.saturating_sub(page),
-        BodyScrollAction::PageDown => state.offset.saturating_add(page).min(maximum),
-        BodyScrollAction::Home => 0,
-        BodyScrollAction::End => maximum,
-    };
+impl PanelScrollState {
+    /// Scroll offset of a panel body, defaulting to zero when unknown.
+    pub(crate) fn offset(&self, id: &PanelId) -> u64 {
+        self.bodies.get(id).map_or(0, |state| state.offset)
+    }
+
+    /// Whether a panel body has any stored state.
+    #[cfg(test)]
+    pub(crate) fn contains(&self, id: &PanelId) -> bool {
+        self.bodies.contains_key(id)
+    }
+
+    /// Stored panel body state, when present.
+    #[cfg(test)]
+    pub(crate) fn body(&self, id: &PanelId) -> Option<&PanelBodyScroll> {
+        self.bodies.get(id)
+    }
+
+    /// Stored identity of a panel body, when present.
+    #[cfg(test)]
+    pub(crate) fn identity(&self, id: &PanelId) -> Option<&PanelBodyIdentity> {
+        self.bodies.get(id).map(|state| &state.identity)
+    }
+
+    /// Drops state for panels no longer present and refreshes identity/bounds
+    /// for the supplied bodies without changing focus.
+    pub(crate) fn reconcile(
+        &mut self,
+        present: &HashSet<PanelId>,
+        geometries: &[PanelBodyGeometry],
+    ) {
+        self.bodies.retain(|id, _| present.contains(id));
+        for geometry in geometries {
+            let state = self
+                .bodies
+                .entry(geometry.id.clone())
+                .or_insert_with(|| PanelBodyScroll {
+                    identity: geometry.identity.clone(),
+                    offset: 0,
+                });
+            if state.identity != geometry.identity {
+                state.identity = geometry.identity.clone();
+                state.offset = 0;
+            }
+            if geometry.capacity > 0 {
+                state.offset = state.offset.min(geometry.max_local_offset);
+            }
+        }
+    }
+
+    /// Scrolls one panel body using the supplied geometry. Returns false when
+    /// the body is not scrollable.
+    pub(crate) fn scroll(
+        &mut self,
+        geometry: &PanelBodyGeometry,
+        action: BodyScrollAction,
+    ) -> bool {
+        let Some(state) = self.bodies.get_mut(&geometry.id) else {
+            return false;
+        };
+        if geometry.capacity == 0 {
+            return false;
+        }
+        let maximum = geometry.max_local_offset;
+        let page = u64::from(geometry.capacity);
+        state.offset = match action {
+            BodyScrollAction::Up => state.offset.saturating_sub(1),
+            BodyScrollAction::Down => state.offset.saturating_add(1).min(maximum),
+            BodyScrollAction::PageUp => state.offset.saturating_sub(page),
+            BodyScrollAction::PageDown => state.offset.saturating_add(page).min(maximum),
+            BodyScrollAction::Home => 0,
+            BodyScrollAction::End => maximum,
+        };
+        true
+    }
+
+    /// Installs a body offset directly (used by tests and snapshot restore).
+    #[cfg(test)]
+    pub(crate) fn insert_body(&mut self, id: PanelId, body: PanelBodyScroll) {
+        self.bodies.insert(id, body);
+    }
+
+    /// Number of stored panel bodies.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.bodies.len()
+    }
+
+    /// Whether no panel bodies are stored.
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.bodies.is_empty()
+    }
+
+    /// Clears all stored panel bodies.
+    #[cfg(test)]
+    pub(crate) fn clear(&mut self) {
+        self.bodies.clear();
+    }
 }

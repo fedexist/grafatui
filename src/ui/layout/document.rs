@@ -4,8 +4,8 @@ use super::{
     autogrid::{LogicalRect, project_auto_grid},
 };
 use crate::{
-    app::AppState,
-    dashboard::{DashboardItemId, DashboardLayoutItem},
+    app::DashboardView,
+    dashboard::{DashboardItemId, DashboardLayoutItem, PanelId},
 };
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -16,10 +16,21 @@ pub(super) struct ProjectedDashboardRect {
     pub(super) kind: DashboardRectKind,
 }
 
-pub(super) fn project_dashboard(area: Rect, app: &AppState) -> (Vec<ProjectedDashboardRect>, u16) {
+pub(super) fn project_dashboard(
+    area: Rect,
+    app: &DashboardView<'_>,
+) -> (Vec<ProjectedDashboardRect>, u16) {
     let cell_h = (area.height / 24).max(3);
     let mut projected = Vec::new();
-    project_layout_items(&app.layout.items, 0, area, 0, cell_h, app, &mut projected);
+    project_layout_items(
+        &app.layout.layout().items,
+        0,
+        area,
+        0,
+        cell_h,
+        app,
+        &mut projected,
+    );
     (projected, cell_h)
 }
 
@@ -29,13 +40,13 @@ fn project_layout_items(
     area: Rect,
     mut cursor_y: u64,
     cell_h: u16,
-    app: &AppState,
+    app: &DashboardView<'_>,
     output: &mut Vec<ProjectedDashboardRect>,
 ) -> u64 {
     let mut panels = Vec::new();
     for item in items {
-        if let DashboardLayoutItem::Panel(index) = item {
-            panels.push(*index);
+        if let DashboardLayoutItem::Panel(id) = item {
+            panels.push(id.clone());
             continue;
         }
         if !panels.is_empty() {
@@ -52,16 +63,15 @@ fn project_layout_items(
                     area.height,
                     &group.options,
                     &group.items,
-                    |index, width| {
-                        app.panels
-                            .get(index)
+                    |id, width| {
+                        crate::app::view_panel(app, id)
                             .and_then(|p| crate::ui::measure_panel_content(p, width))
                     },
                 );
                 output.extend(projected.panels.into_iter().map(|panel| {
-                    let mut item = panel_rect(panel.index, panel.rect);
+                    let mut item = panel_rect(panel.id.clone(), panel.rect);
                     item.kind = DashboardRectKind::Panel {
-                        index: panel.index,
+                        id: panel.id,
                         content_fit: panel.content_fit,
                         body_scroll: panel.body_scroll,
                         body_offset: 0,
@@ -164,26 +174,26 @@ fn project_panel_group(
     area: Rect,
     origin_y: u64,
     cell_h: u16,
-    app: &AppState,
-    panel_indices: &[usize],
+    app: &DashboardView<'_>,
+    panel_ids: &[PanelId],
     output: &mut Vec<ProjectedDashboardRect>,
 ) -> u64 {
-    let has_grid = panel_indices
+    let has_grid = panel_ids
         .iter()
-        .any(|&index| app.panels.get(index).is_some_and(|p| p.grid.is_some()));
+        .any(|id| crate::app::view_panel(app, id).is_some_and(|p| p.spec.grid.is_some()));
     if !has_grid {
-        return project_flow_group(area, origin_y, panel_indices, output);
+        return project_flow_group(area, origin_y, panel_ids, output);
     }
     let cell_w = u64::from((area.width / 24).max(1));
     let cell_h = u64::from(cell_h);
     let mut grid_height = 0;
     let mut extras = Vec::new();
-    for &index in panel_indices {
-        let Some(panel) = app.panels.get(index) else {
+    for id in panel_ids {
+        let Some(panel) = crate::app::view_panel(app, id) else {
             continue;
         };
-        let Some(grid) = panel.grid else {
-            extras.push(index);
+        let Some(grid) = panel.spec.grid else {
+            extras.push(id.clone());
             continue;
         };
         if grid.x < 0 || grid.y < 0 || grid.w <= 0 || grid.h <= 0 {
@@ -201,7 +211,7 @@ fn project_panel_group(
             .min(u64::from(area.width) - x_offset) as u16;
         if width >= 8 && height >= 4 {
             output.push(panel_rect(
-                index,
+                id.clone(),
                 LogicalRect {
                     x: area.x.saturating_add(x_offset as u16),
                     y: origin_y.saturating_add(y_offset),
@@ -217,16 +227,16 @@ fn project_panel_group(
 fn project_flow_group(
     area: Rect,
     origin_y: u64,
-    panels: &[usize],
+    panels: &[PanelId],
     output: &mut Vec<ProjectedDashboardRect>,
 ) -> u64 {
     // Only horizontal geometry comes from Ratatui; document height is independent.
     let columns = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(Rect::new(area.x, 0, area.width, 1));
-    for (position, &index) in panels.iter().enumerate() {
+    for (position, id) in panels.iter().enumerate() {
         let column = columns[position % 2];
         output.push(panel_rect(
-            index,
+            id.clone(),
             LogicalRect {
                 x: column.x,
                 y: origin_y.saturating_add((position as u64 / 2).saturating_mul(12)),
@@ -238,13 +248,13 @@ fn project_flow_group(
     origin_y.saturating_add((panels.len().div_ceil(2) as u64).saturating_mul(12))
 }
 
-fn panel_rect(index: usize, rect: LogicalRect) -> ProjectedDashboardRect {
+fn panel_rect(id: PanelId, rect: LogicalRect) -> ProjectedDashboardRect {
     ProjectedDashboardRect {
-        id: DashboardItemId::Panel(index),
+        id: DashboardItemId::Panel(id.clone()),
         rect,
         disclosure_width: None,
         kind: DashboardRectKind::Panel {
-            index,
+            id,
             content_fit: false,
             body_scroll: false,
             body_offset: 0,
@@ -288,12 +298,12 @@ pub(super) fn clip_projected_rect(
         disclosure_rect,
         kind: match item.kind {
             DashboardRectKind::Panel {
-                index,
+                id,
                 content_fit,
                 body_scroll,
                 ..
             } => DashboardRectKind::Panel {
-                index,
+                id,
                 content_fit,
                 body_scroll,
                 body_offset: if content_fit { top - item.rect.y } else { 0 },

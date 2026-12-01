@@ -14,8 +14,7 @@
  * limitations under the License.
  */
 
-use super::labels::{PlotBounds, value_to_plot_x};
-use super::overlay::overlay_cell_if_blank_or_weak_area_fill;
+use super::canvas::{PlotBounds, overlay_cell_if_blank_or_weak_area_fill, value_to_plot_x};
 use crate::annotations::{AnnotationCluster, AnnotationEvent, cluster_events_by};
 use ratatui::prelude::*;
 

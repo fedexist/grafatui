@@ -14,17 +14,10 @@
  * limitations under the License.
  */
 
-use super::overlay::is_blank_cell;
-use crate::ui::format::{DisplayFormat, format_axis_time};
+use super::canvas::{PlotBounds, text_range_is_blank, value_to_plot_x, value_to_plot_y};
+use crate::dashboard::panel::DisplayFormat;
+use crate::ui::format::format_axis_time;
 use ratatui::prelude::*;
-
-#[derive(Debug, Clone, Copy)]
-pub(super) struct PlotBounds {
-    pub(super) left: u16,
-    pub(super) right: u16,
-    pub(super) top: u16,
-    pub(super) bottom: u16,
-}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct YLabelArea {
@@ -128,29 +121,8 @@ pub(super) fn render_autogrid_time_labels(
     }
 }
 
-fn value_to_plot_y(value: f64, y_bounds: [f64; 2], plot: PlotBounds) -> Option<u16> {
-    if value <= y_bounds[0] || value >= y_bounds[1] || y_bounds[1] <= y_bounds[0] {
-        return None;
-    }
-
-    let height = plot.bottom.saturating_sub(plot.top) as f64;
-    let ratio = (value - y_bounds[0]) / (y_bounds[1] - y_bounds[0]);
-    let y_offset = (ratio * height).round() as u16;
-    Some(plot.bottom.saturating_sub(y_offset))
-}
-
 fn value_to_y_label_row(value: f64, y_bounds: [f64; 2], plot: PlotBounds) -> Option<u16> {
     value_to_plot_y(value, y_bounds, plot)
-}
-
-pub(super) fn value_to_plot_x(value: f64, x_bounds: [f64; 2], plot: PlotBounds) -> Option<u16> {
-    if value < x_bounds[0] || value > x_bounds[1] || x_bounds[1] <= x_bounds[0] {
-        return None;
-    }
-
-    let width = plot.right.saturating_sub(plot.left).saturating_sub(1) as f64;
-    let ratio = (value - x_bounds[0]) / (x_bounds[1] - x_bounds[0]);
-    Some(plot.left.saturating_add((ratio * width).round() as u16))
 }
 
 fn write_right_aligned_label(
@@ -163,7 +135,7 @@ fn write_right_aligned_label(
 ) {
     let label_width = label.chars().count() as u16;
     let x = left.saturating_add(width.saturating_sub(label_width));
-    write_label(frame, x, y, label, color, false);
+    write_label(frame, x, y, label, color);
 }
 
 fn write_centered_label(
@@ -181,13 +153,8 @@ fn write_centered_label(
     };
 
     let buf = frame.buffer_mut();
-    for offset in 0..label_width {
-        let Some(cell) = buf.cell((start_x.saturating_add(offset), y)) else {
-            return;
-        };
-        if !is_blank_cell(cell) {
-            return;
-        }
+    if !text_range_is_blank(buf, start_x, y, label_width) {
+        return;
     }
 
     let style = Style::default().fg(color);
@@ -218,38 +185,20 @@ fn centered_label_start(center: u16, label_width: u16, min_x: u16, max_x: u16) -
     Some(start_x)
 }
 
-fn write_label(frame: &mut Frame, x: u16, y: u16, label: &str, color: Color, blank_only: bool) {
+fn write_label(frame: &mut Frame, x: u16, y: u16, label: &str, color: Color) {
     let style = Style::default().fg(color);
     let buf = frame.buffer_mut();
     for (offset, ch) in label.chars().enumerate() {
         let Some(cell) = buf.cell_mut((x.saturating_add(offset as u16), y)) else {
             continue;
         };
-        if !blank_only || is_blank_cell(cell) {
-            cell.set_char(ch).set_style(style);
-        }
+        cell.set_char(ch).set_style(style);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_value_to_plot_y_matches_grid_row() {
-        let plot = PlotBounds {
-            left: 0,
-            right: 20,
-            top: 10,
-            bottom: 20,
-        };
-
-        assert_eq!(value_to_plot_y(10.0, [0.0, 20.0], plot), Some(15));
-        assert_eq!(value_to_plot_y(5.0, [0.0, 20.0], plot), Some(17));
-        assert_eq!(value_to_plot_y(15.0, [0.0, 20.0], plot), Some(12));
-        assert_eq!(value_to_plot_y(0.0, [0.0, 20.0], plot), None);
-        assert_eq!(value_to_plot_y(20.0, [0.0, 20.0], plot), None);
-    }
 
     #[test]
     fn test_value_to_y_label_row_matches_grid_row() {
@@ -265,35 +214,6 @@ mod tests {
         assert_eq!(value_to_y_label_row(15.0, [0.0, 20.0], plot), Some(12));
         assert_eq!(value_to_y_label_row(0.0, [0.0, 20.0], plot), None);
         assert_eq!(value_to_y_label_row(20.0, [0.0, 20.0], plot), None);
-    }
-
-    #[test]
-    fn test_value_to_plot_x_matches_grid_column() {
-        let plot = PlotBounds {
-            left: 10,
-            right: 21,
-            top: 0,
-            bottom: 10,
-        };
-
-        assert_eq!(value_to_plot_x(5.0, [0.0, 10.0], plot), Some(15));
-        assert_eq!(value_to_plot_x(0.0, [0.0, 10.0], plot), Some(10));
-        assert_eq!(value_to_plot_x(10.0, [0.0, 10.0], plot), Some(20));
-    }
-
-    #[test]
-    fn test_value_to_plot_x_includes_window_boundaries() {
-        let plot = PlotBounds {
-            left: 10,
-            right: 21,
-            top: 0,
-            bottom: 5,
-        };
-
-        assert_eq!(value_to_plot_x(0.0, [0.0, 100.0], plot), Some(10));
-        assert_eq!(value_to_plot_x(100.0, [0.0, 100.0], plot), Some(20));
-        assert_eq!(value_to_plot_x(-1.0, [0.0, 100.0], plot), None);
-        assert_eq!(value_to_plot_x(101.0, [0.0, 100.0], plot), None);
     }
 
     #[test]

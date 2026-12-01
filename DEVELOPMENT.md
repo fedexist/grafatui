@@ -1,14 +1,15 @@
 # Development Notes
 
-This document contains useful information for developing and testing grafatui.
+Use this guide to run Grafatui locally, add test dashboards, and run tests.
 
 ## Testing Visualizations
 
 ### Using the Example Dashboard
 
-The `examples/dashboards/all_visualizations.json` file demonstrates all supported panel types. To test it:
+The `examples/dashboards/all_visualizations.json` file contains all supported panel types. Use it to test the display with Prometheus.
 
-**Option 1: With a Running Prometheus Instance**
+If Prometheus is running, use one of these commands:
+
 ```bash
 # If you have Prometheus running locally
 cargo run -- --grafana-json examples/dashboards/all_visualizations.json
@@ -17,7 +18,8 @@ cargo run -- --grafana-json examples/dashboards/all_visualizations.json
 cargo run -- --grafana-json examples/dashboards/all_visualizations.json --prometheus-url http://your-prometheus:9090
 ```
 
-**Option 2: Quick Local Test with Prometheus**
+To start a local Prometheus instance with Docker, use these commands:
+
 ```bash
 # Download and run Prometheus locally for testing
 docker run -p 9090:9090 prom/prometheus
@@ -28,65 +30,38 @@ cargo run -- --grafana-json examples/dashboards/all_visualizations.json
 
 ### Panel Types Tested
 
-The example dashboard includes:
-1. **Graph** - Time-series line chart
-2. **Gauge** - Single value progress bar
-3. **Stat** - Big number + sparkline
-4. **Bar Gauge** - Comparative bars
-5. **Table** - Tabular data view
-6. **Heatmap** - Color-coded intensity grid
+The example dashboard includes these panel types:
+
+1. Graph: Time-series line chart
+2. Gauge: Single value progress bar
+3. Stat: Big number + sparkline
+4. Bar Gauge: Comparative bars
+5. Table: Tabular data view
+6. Heatmap: Color-coded intensity grid
 
 ### Creating Test Dashboards
 
-When creating test dashboards for new features:
-1. Place them in `examples/dashboards/`
-2. Name them descriptively (e.g., `feature_name_test.json`)
-3. Document them in `examples/README.md`
-4. Use realistic Prometheus queries that work with `prometheus_http_*` metrics
+For a feature that needs a test dashboard, follow these steps:
+
+1. Store the dashboard in `examples/dashboards/`.
+2. Use a descriptive filename, for example, `feature_name_test.json`.
+3. Document the dashboard in `examples/README.md`.
+4. Use realistic Prometheus queries that work with `prometheus_http_*` metrics.
 
 ### UI/UX Example Rule
 
-Every new UI/UX feature must update an existing example or add a new one. Each
-example must remain compatible with the bundled mock/demo environment.
+For each new UI/UX feature, update an existing example or add one. Each example
+must work with the bundled mock/demo environment.
 
-## Project Structure
+## Architecture and Project Structure
 
-```
-grafatui/
-├── src/                         # Rust source code
-│   ├── main.rs                  # Program entry point and app wiring
-│   ├── cli.rs                   # clap CLI argument and subcommand definitions
-│   ├── config.rs                # TOML configuration loading and path expansion
-│   ├── export.rs                # SVG/PNG export and changed-frame recordings
-│   ├── grafana.rs               # Grafana dashboard JSON import
-│   ├── prom.rs                  # Prometheus HTTP client
-│   ├── theme.rs                 # Color themes and Grafana color parsing
-│   ├── app/                     # Runtime state, input, refresh loop, and variables
-│   │   ├── data.rs              # Query expansion, legend formatting, downsampling
-│   │   ├── event_loop.rs        # Terminal event loop and export/recording actions
-│   │   ├── input.rs             # Keyboard and mouse input handling
-│   │   ├── state.rs             # App, panel, series, thresholds, and query state
-│   │   └── variables.rs         # Dynamic Grafana template variable resolution
-│   └── ui/                      # Ratatui rendering and formatting
-│       ├── draw.rs              # Top-level UI composition
-│       ├── format.rs            # Value, unit, and time formatting
-│       ├── layout.rs            # Grid layout and panel hit-testing
-│       └── panels/              # Panel renderers
-│           ├── graph/           # Graph bounds, labels, overlays, thresholds, autogrid
-│           ├── bar_gauge.rs     # Bar gauge renderer
-│           ├── gauge.rs         # Gauge renderer
-│           ├── heatmap.rs       # Heatmap renderer
-│           ├── stat.rs          # Stat renderer
-│           └── table.rs         # Table renderer
-├── docs/                        # mdBook user guide source
-│   ├── SUMMARY.md               # mdBook table of contents
-│   └── grafana-compatibility.md # Grafana JSON compatibility matrix
-├── examples/                    # Example dashboards and local demo stack
-│   ├── dashboards/              # Grafana dashboard JSON fixtures
-│   └── demo/                    # Docker Compose Prometheus/node-exporter/vLLM demo
-├── book.toml                    # mdBook configuration
-└── Cargo.toml                   # Crate metadata and dependencies
-```
+Read the [architecture appendix](docs/appendix/architecture.md) before choosing
+where to add code. It explains module responsibilities, dependencies, and the
+refresh flow. The diagram shows how the parts connect. The appendix appears at
+the end of the user guide.
+
+Coding agents follow [AGENTS.md](AGENTS.md). For Rust changes and architecture
+reviews, use the local [deslop-please skill](.agents/skills/deslop-please/SKILL.md).
 
 ## Running Tests
 
@@ -110,3 +85,26 @@ cargo build --release
 - Check lints: `cargo clippy`
 - Document public APIs with doc comments (`///`)
 - Keep functions focused and under 100 lines when possible
+
+## Architectural Checks
+
+For Rust changes and architecture reviews, run `deslop-please` from the Cargo
+workspace root. The tool must be installed and available on `PATH`. During a
+change, you can run it on one module. Before completing the change, run it on the
+full workspace:
+
+```sh
+deslop-please grafatui::app
+deslop-please
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+Fix findings that your change introduces. Report existing findings separately.
+Correct the design instead of suppressing findings, adding modules that only
+forward calls, or splitting files to meet a size limit. Run the relevant behavior
+tests as well.
+
+If you move a responsibility or change a dependency, update the architecture
+appendix and its diagram in the same diff. For documentation-only changes, build
+the docs and make sure that local links work.

@@ -7,8 +7,9 @@ fn auto_grid_resource() -> serde_json::Value {
     .unwrap()
 }
 
-fn auto_grid_options(imported: &DashboardImport) -> crate::dashboard::autogrid::AutoGridOptions {
-    let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.layout.items[0] else {
+fn auto_grid_options(imported: &ImportedDashboard) -> crate::dashboard::AutoGridOptions {
+    let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.spec.layout.items[0]
+    else {
         panic!("AutoGrid group was flattened");
     };
     group.options
@@ -20,9 +21,9 @@ fn auto_grid_empty_import_retains_group() {
         "kind": "AutoGridLayout", "spec": {"items": []}
     }));
     let imported = parse_grafana_dashboard(&value.to_string()).unwrap();
-    assert!(imported.queries.is_empty());
+    assert!(imported.spec.panels.is_empty());
     assert_eq!(auto_grid_options(&imported).max_columns, 3);
-    assert!(imported.layout.visible_panel_indices().is_empty());
+    assert!(visible_indices(&imported.spec.layout).is_empty());
 }
 
 #[test]
@@ -36,15 +37,16 @@ fn auto_grid_import_keeps_supported_order() {
     let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
     assert_eq!(
         imported
-            .queries
+            .spec
+            .panels
             .iter()
             .map(|p| p.title.as_str())
             .collect::<Vec<_>>(),
         vec!["A", "C"]
     );
-    assert!(imported.queries.iter().all(|p| p.grid.is_none()));
-    assert_eq!(imported.layout.visible_panel_indices(), vec![0, 1]);
-    assert_eq!(imported.skipped_panels, 1);
+    assert!(imported.spec.panels.iter().all(|p| p.grid.is_none()));
+    assert_eq!(visible_indices(&imported.spec.layout), vec![0, 1]);
+    assert_eq!(imported.spec.skipped_panels, 1);
     assert_eq!(imported.diagnostics.len(), 1);
 }
 
@@ -229,8 +231,8 @@ fn auto_grid_import_validates_inactive_options() {
     json["spec"]["layout"]["spec"]["tabs"][1]["spec"]["layout"]["spec"]["columnWidthMode"] =
         serde_json::json!("standard");
     let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
-    assert_eq!(imported.queries.len(), 8);
-    assert_eq!(imported.layout.visible_panel_indices(), vec![0, 1, 2, 3]);
+    assert_eq!(imported.spec.panels.len(), 8);
+    assert_eq!(visible_indices(&imported.spec.layout), vec![0, 1, 2, 3]);
 }
 
 #[test]
@@ -273,17 +275,18 @@ fn scoped_variables_import_row_and_tab_declarations() {
         "layout":{"kind":"TabsLayout","spec":{"tabs":[{"kind":"TabsLayoutTab","spec":{"variables":[{"kind":"ConstantVariable","spec":{"name":"region","current":{"value":"west","text":"West"}}}],"layout":child}}]}}
     }}]}});
     let imported = parse_grafana_dashboard(&value.to_string()).unwrap();
-    assert_eq!(imported.layout.visible_panel_indices(), vec![0, 1, 2, 3]);
-    let state = &imported.variable_state;
-    assert_eq!(state.panel_scopes, vec![2, 2, 2, 2]);
+    assert_eq!(visible_indices(&imported.spec.layout), vec![0, 1, 2, 3]);
+    let variables = &imported.spec.variables;
+    assert_eq!(variables.panel_scopes, vec![2, 2, 2, 2]);
+    let node = variables.declaration(2, "node").unwrap();
+    assert_eq!(node.saved.values, vec!["node-2", "node-1"]);
+    assert_eq!(node.saved.texts, vec!["Two", "One"]);
     assert_eq!(
-        state.lookup(2, "node").unwrap().values,
-        vec!["node-2", "node-1"]
+        variables.declaration(2, "region").unwrap().saved.values,
+        vec!["west"]
     );
-    assert_eq!(state.lookup(2, "node").unwrap().texts, vec!["Two", "One"]);
-    assert_eq!(state.scope_values(2, &imported.vars)["region"], "west");
-    assert!(state.lookup(0, "node").is_none());
-    assert!(state.lookup(1, "region").is_none());
+    assert!(variables.declaration(0, "node").is_none());
+    assert!(variables.declaration(1, "region").is_none());
 }
 
 #[test]
@@ -291,10 +294,14 @@ fn scoped_variables_all_uses_concrete_labeled_options() {
     let mut value = auto_grid_resource();
     value["spec"]["variables"] = serde_json::json!([{"kind":"CustomVariable","spec":{"name":"node","query":"One : node-1,Two : node-2,East\\, West : node-3","multi":true,"includeAll":true,"allValue":".*custom","current":{"value":"$__all","text":"All"}}}]);
     let imported = parse_grafana_dashboard(&value.to_string()).unwrap();
-    let state = &imported.variable_state;
-    let options = state.repeat_values(0, "node").unwrap();
+    let variables = &imported.spec.variables;
+    let node = variables.declaration(0, "node").unwrap();
+    assert!(node.all);
+    assert_eq!(node.all_value.as_deref(), Some(".*custom"));
+    assert_eq!(node.saved.values, vec!["$__all"]);
     assert_eq!(
-        options
+        node.saved
+            .options
             .iter()
             .map(|o| (o.value.as_str(), o.text.as_str()))
             .collect::<Vec<_>>(),
@@ -304,7 +311,6 @@ fn scoped_variables_all_uses_concrete_labeled_options() {
             ("node-3", "East, West")
         ]
     );
-    assert_eq!(state.scope_values(0, &imported.vars)["node"], ".*custom");
 }
 #[test]
 fn scoped_variables_reject_malformed_option_with_native_path() {
