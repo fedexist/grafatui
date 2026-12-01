@@ -725,8 +725,21 @@ mod tests {
     #[tokio::test]
     async fn per_dashboard_export_sessions_record_independently() {
         let viewport = ratatui::layout::Rect::new(0, 0, 100, 40);
-        let mut workspace =
-            DashboardWorkspace::new_default(vec![test_dashboard("Alpha"), test_dashboard("Beta")]);
+        let dir = std::env::temp_dir().join(format!(
+            "grafatui-independent-recording-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut workspace = DashboardWorkspace::new(
+            vec![test_dashboard("Alpha"), test_dashboard("Beta")],
+            ExportOptions {
+                dir: dir.clone(),
+                ..Default::default()
+            },
+        );
 
         workspace
             .dispatch(0, DashboardCommand::ToggleRecording(viewport))
@@ -736,6 +749,7 @@ mod tests {
         assert!(workspace.slot(0).export_session.is_recording());
         assert!(!workspace.slot(1).export_session.is_recording());
         workspace.finalize_recordings().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

@@ -49,6 +49,11 @@ jobs:
           cargo build --release
           cargo test --all
 
+      - name: Remove generated recording artifacts
+        run: |
+          # Older release tags can leave recordings behind during tests.
+          rm -rf -- grafatui-exports
+
       - name: Dry run publish
         if: inputs.dry_run == true
         run: |
@@ -58,9 +63,11 @@ jobs:
 
       - name: Publish to crates.io
         if: inputs.dry_run == false
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           echo "🚀 Publishing to crates.io..."
-          cargo publish --token ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          cargo publish
           echo "✅ Published successfully!"
 
       - name: Create publish summary
