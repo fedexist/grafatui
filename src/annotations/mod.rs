@@ -1,15 +1,18 @@
+#[cfg(test)]
 use std::path::PathBuf;
 
-mod command;
+mod codec;
+mod config;
 mod details;
 mod diagnostics;
 mod filter;
-mod jsonl;
 mod modal;
 mod model;
 mod projection;
 mod provider;
+mod source;
 
+pub(crate) use config::{AnnotationCommandConfig, AnnotationSourceConfig, DEFAULT_COMMAND_TIMEOUT};
 pub(crate) use details::format_cluster_detail_lines;
 pub(crate) use details::format_event_time;
 pub(crate) use diagnostics::{AnnotationTargetWarning, target_warnings};
@@ -22,10 +25,10 @@ pub(crate) use model::{
     AnnotationEvent, AnnotationPanelContext, AnnotationSnapshot, AnnotationTarget,
 };
 pub(crate) use projection::{AnnotationCluster, cluster_events_by};
-pub(crate) use provider::{
-    AnnotationCommandConfig, AnnotationProvider, AnnotationProviderError, AnnotationRefreshContext,
-    AnnotationSourceConfig, DEFAULT_COMMAND_TIMEOUT, ProviderFuture, ProviderPoll, build_provider,
-};
+pub(crate) use provider::{AnnotationProvider, AnnotationRefreshContext, ProviderPoll};
+#[cfg(test)]
+pub(crate) use provider::{AnnotationProviderError, ProviderFuture};
+pub(crate) use source::build_provider;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AnnotationStatus {
@@ -64,10 +67,12 @@ impl AnnotationState {
         Self::from_provider(source.map(build_provider))
     }
 
+    #[cfg(test)]
     pub(crate) fn from_path(path: Option<PathBuf>) -> Self {
         Self::from_source(path.map(AnnotationSourceConfig::File))
     }
 
+    #[cfg(test)]
     pub(crate) async fn refresh(&mut self, context: &AnnotationRefreshContext) -> bool {
         let poll = match self {
             Self::Active {
@@ -534,9 +539,12 @@ mod tests {
         assert!(state.refresh(&context).await);
         assert_eq!(state.snapshot().unwrap().events()[0].text, "deploy");
 
-        tokio::fs::write(&path, vec![b'x'; super::jsonl::MAX_FILE_BYTES as usize + 1])
-            .await
-            .unwrap();
+        tokio::fs::write(
+            &path,
+            vec![b'x'; super::source::MAX_FILE_BYTES as usize + 1],
+        )
+        .await
+        .unwrap();
         assert!(!state.refresh(&context).await);
         assert_eq!(state.snapshot().unwrap().events()[0].text, "deploy");
         assert!(

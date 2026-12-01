@@ -14,17 +14,22 @@
  * limitations under the License.
  */
 
-use crate::app::{AppState, PanelState};
+use crate::app::{DashboardView, PanelRuntime};
 use crate::ui::format::value_to_heatmap_color;
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Paragraph},
 };
 
-pub(super) fn render_heatmap(frame: &mut Frame, area: Rect, p: &PanelState, app: &AppState) {
-    let theme = &app.theme;
+pub(super) fn render_heatmap(
+    frame: &mut Frame,
+    area: Rect,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
+) {
+    let theme = app.theme;
 
-    if p.series.is_empty() {
+    if p.data.series.is_empty() {
         let para = Paragraph::new("No data").style(Style::default().fg(theme.text));
         frame.render_widget(para, area);
         return;
@@ -41,7 +46,12 @@ pub(super) fn render_heatmap(frame: &mut Frame, area: Rect, p: &PanelState, app:
     }
 
     // Limit to visible series
-    let visible_series: Vec<_> = p.series.iter().filter(|s| s.visible).collect();
+    let visible_series: Vec<_> = p
+        .data
+        .series
+        .iter()
+        .filter(|s| p.series_visible(s))
+        .collect();
     if visible_series.is_empty() {
         let para = Paragraph::new("No visible series").style(Style::default().fg(theme.text));
         frame.render_widget(para, area);

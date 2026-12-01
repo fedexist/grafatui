@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-use crate::app::{AppState, PanelState};
+use crate::app::{DashboardView, PanelRuntime};
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Paragraph, Row, Table, TableState},
@@ -23,14 +23,14 @@ use ratatui::{
 pub(super) fn render_table(
     frame: &mut Frame,
     area: Rect,
-    p: &PanelState,
-    app: &AppState,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
     context: super::PanelRenderContext,
 ) {
-    let theme = &app.theme;
+    let theme = app.theme;
 
     let header = ["Series", "Value"];
-    let rows: Vec<Row> = super::prepare_table_rows(p)
+    let rows: Vec<Row> = super::body::prepare_table_rows(p)
         .into_iter()
         .map(|row| {
             Row::new(vec![
@@ -67,7 +67,7 @@ pub(super) fn render_table(
     .column_spacing(1);
 
     if context.content_fit {
-        let offset = super::content::panel_body_offset(
+        let offset = super::body::panel_body_offset(
             rows_len as u64,
             context.body_offset,
             context.local_body_offset,

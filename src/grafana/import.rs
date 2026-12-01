@@ -1,8 +1,10 @@
 use anyhow::Result;
 
-use super::{DashboardImport, GridPos, ImportDiagnostic, QueryPanel, TemplateQueryVar, model};
+use super::result::ImportedDashboard;
+use super::{ImportDiagnostic, model};
+use crate::dashboard::{DashboardSpec, PanelSpec, QueryVariable, VariableRefreshPolicy};
 
-pub(super) fn finish(dashboard: model::Dashboard) -> Result<DashboardImport> {
+pub(super) fn finish(dashboard: model::Dashboard) -> Result<ImportedDashboard> {
     let model::Dashboard {
         title,
         refresh,
@@ -11,12 +13,11 @@ pub(super) fn finish(dashboard: model::Dashboard) -> Result<DashboardImport> {
         skipped_panels,
         diagnostics,
     } = dashboard;
-    let mut out = DashboardImport {
+    let mut spec = DashboardSpec {
         title,
         refresh_rate_ms: refresh.as_deref().and_then(parse_refresh_rate_ms),
         skipped_panels,
-        diagnostics,
-        ..DashboardImport::default()
+        ..DashboardSpec::default()
     };
     for variable in &mut variables {
         if !query_resolves(variable)
@@ -25,18 +26,19 @@ pub(super) fn finish(dashboard: model::Dashboard) -> Result<DashboardImport> {
             retained.query = None;
         }
     }
-    out.variable_state.scopes[0].variables = variables
+    spec.variables.scopes[0].variables = variables
         .iter()
         .filter_map(|v| v.retained.clone())
         .collect();
-    import_variables(&mut out, variables);
+    import_variables(&mut spec, variables);
+    let mut imported = ImportedDashboard { spec, diagnostics };
     let mut ids = LayoutIds::default();
-    out.layout =
-        crate::dashboard::DashboardLayout::new(import_layout_nodes(layout, &mut out, &mut ids, 0)?);
-    Ok(out)
+    let items = import_layout_nodes(layout, &mut imported, &mut ids, 0)?;
+    imported.spec.layout = crate::dashboard::DashboardLayout::new(items);
+    Ok(imported)
 }
 
-fn import_variables(out: &mut DashboardImport, variables: Vec<model::Variable>) {
+fn import_variables(spec: &mut DashboardSpec, variables: Vec<model::Variable>) {
     for variable in variables {
         let value = variable
             .current
@@ -64,7 +66,7 @@ fn import_variables(out: &mut DashboardImport, variables: Vec<model::Variable>) 
                     .unwrap_or_else(|| ".*".to_string());
             }
             if !value.is_empty() {
-                out.vars.insert(variable.name.clone(), value);
+                spec.initial_values.insert(variable.name.clone(), value);
             }
         }
 
@@ -73,16 +75,16 @@ fn import_variables(out: &mut DashboardImport, variables: Vec<model::Variable>) 
             && !current_is_all(variable.current.as_ref())
             && let (Some(query), Some(query_path)) = (variable.query, variable.query_path)
         {
-            out.query_vars.push(TemplateQueryVar {
+            spec.variables.classic.push(QueryVariable {
                 name: variable.name,
                 query,
                 regex: variable.regex.filter(|regex| !regex.trim().is_empty()),
                 query_path,
                 refresh: match variable.refresh {
                     Some(model::VariableRefresh::OnTimeRangeChange) => {
-                        super::VariableRefresh::OnTimeRangeChange
+                        VariableRefreshPolicy::OnTimeRangeChange
                     }
-                    _ => super::VariableRefresh::OnLoad,
+                    _ => VariableRefreshPolicy::OnLoad,
                 },
             });
         }
@@ -127,22 +129,22 @@ fn value_is_all(value: Option<&serde_json::Value>) -> bool {
 
 fn import_panel(
     panel: model::Panel,
-    out: &mut DashboardImport,
+    out: &mut ImportedDashboard,
     scope: usize,
 ) -> Result<Option<usize>> {
     let panel_type = match panel.kind.as_str() {
-        "graph" | "timeseries" => crate::app::PanelType::Graph,
-        "stat" => crate::app::PanelType::Stat,
-        "gauge" => crate::app::PanelType::Gauge,
-        "bargauge" => crate::app::PanelType::BarGauge,
-        "table" => crate::app::PanelType::Table,
-        "heatmap" => crate::app::PanelType::Heatmap,
-        _ => crate::app::PanelType::Unknown,
+        "graph" | "timeseries" => crate::dashboard::panel::PanelType::Graph,
+        "stat" => crate::dashboard::panel::PanelType::Stat,
+        "gauge" => crate::dashboard::panel::PanelType::Gauge,
+        "bargauge" => crate::dashboard::panel::PanelType::BarGauge,
+        "table" => crate::dashboard::panel::PanelType::Table,
+        "heatmap" => crate::dashboard::panel::PanelType::Heatmap,
+        _ => crate::dashboard::panel::PanelType::Unknown,
     };
 
-    if panel_type == crate::app::PanelType::Unknown {
+    if panel_type == crate::dashboard::panel::PanelType::Unknown {
         if !panel.kind.is_empty() && panel.kind != "row" {
-            out.skipped_panels += 1;
+            out.spec.skipped_panels += 1;
             out.diagnostics.push(ImportDiagnostic::new(
                 "skipped_panel",
                 panel.source_path,
@@ -158,9 +160,9 @@ fn import_panel(
     let summary_calc = panel.reduce_options.as_ref().and_then(|options| {
         if !matches!(
             panel_type,
-            crate::app::PanelType::Stat
-                | crate::app::PanelType::Gauge
-                | crate::app::PanelType::BarGauge
+            crate::dashboard::panel::PanelType::Stat
+                | crate::dashboard::panel::PanelType::Gauge
+                | crate::dashboard::panel::PanelType::BarGauge
         ) {
             return None;
         }
@@ -181,13 +183,13 @@ fn import_panel(
             expr_paths.push(target.expr_path);
             legends.push(target.legend_format);
             query_modes.push(match (target.instant, summary_calc) {
-                (None, Some(_)) => crate::app::QueryMode::Range,
+                (None, Some(_)) => crate::dashboard::panel::QueryMode::Range,
                 _ => query_mode_for_target(target.instant, panel_type),
             });
             target_min_intervals.push(checked_min_interval(target.min_interval, out));
         }
     }
-    let resolution = crate::app::QueryResolution {
+    let resolution = crate::dashboard::panel::QueryResolution {
         min_interval: checked_min_interval(panel.min_interval, out),
         max_data_points: panel.max_data_points,
         target_min_intervals,
@@ -197,9 +199,9 @@ fn import_panel(
     let mut min = None;
     let mut max = None;
     let mut autogrid = None;
-    let mut display = crate::ui::DisplayFormat::default();
+    let mut display = crate::dashboard::panel::DisplayFormat::default();
     let mut display_name_template = None;
-    let mut graph_options = crate::app::GraphOptions::default();
+    let mut graph_options = crate::dashboard::panel::GraphOptions::default();
 
     if let Some(path) = panel.transformations_path {
         out.diagnostics.push(ImportDiagnostic::new(
@@ -221,7 +223,7 @@ fn import_panel(
 
     if let Some(defaults) = panel.field_defaults {
         if let Some(name) = defaults.display_name.filter(|name| !name.is_empty()) {
-            match crate::app::DisplayNameTemplate::parse(&name) {
+            match crate::dashboard::DisplayNameTemplate::parse(&name) {
                 Ok(template) => display_name_template = Some(template),
                 Err(error) => out.diagnostics.push(ImportDiagnostic::new(
                     "ignored_field",
@@ -243,7 +245,7 @@ fn import_panel(
             ));
         }
         graph_options = graph_options_from_custom(defaults.custom.as_ref());
-        display = crate::ui::DisplayFormat {
+        display = crate::dashboard::panel::DisplayFormat {
             unit: defaults.unit,
             decimals: defaults.decimals,
             no_value: defaults.no_value,
@@ -260,24 +262,26 @@ fn import_panel(
 
     if !exprs.is_empty() {
         let options = match (panel_type, summary_calc) {
-            (crate::app::PanelType::Graph, _) => crate::app::PanelOptions::Graph(graph_options),
+            (crate::dashboard::panel::PanelType::Graph, _) => {
+                crate::dashboard::panel::PanelOptions::Graph(graph_options)
+            }
             (
-                crate::app::PanelType::Stat
-                | crate::app::PanelType::Gauge
-                | crate::app::PanelType::BarGauge,
+                crate::dashboard::panel::PanelType::Stat
+                | crate::dashboard::panel::PanelType::Gauge
+                | crate::dashboard::panel::PanelType::BarGauge,
                 Some(calc),
-            ) => crate::app::PanelOptions::Summary(calc),
-            _ => crate::app::PanelOptions::None,
+            ) => crate::dashboard::panel::PanelOptions::Summary(calc),
+            _ => crate::dashboard::panel::PanelOptions::None,
         };
-        let index = out.queries.len();
-        out.variable_state.panel_scopes.push(scope);
-        out.queries.push(QueryPanel {
+        let index = out.spec.panels.len();
+        out.spec.variables.panel_scopes.push(scope);
+        out.spec.panels.push(std::sync::Arc::new(PanelSpec {
             title: panel.title,
             exprs,
             expr_paths,
             legends,
             query_modes,
-            grid: panel.grid.map(|grid| GridPos {
+            grid: panel.grid.map(|grid| crate::dashboard::panel::GridUnit {
                 x: grid.x,
                 y: grid.y,
                 w: grid.w,
@@ -292,11 +296,11 @@ fn import_panel(
             display_name_template,
             options,
             resolution,
-        });
+        }));
         Ok(Some(index))
     } else {
         if panel.count_as_skipped_if_empty {
-            out.skipped_panels += 1;
+            out.spec.skipped_panels += 1;
         }
         Ok(None)
     }
@@ -304,7 +308,7 @@ fn import_panel(
 
 fn import_layout_nodes(
     nodes: Vec<model::LayoutNode>,
-    out: &mut DashboardImport,
+    out: &mut ImportedDashboard,
     ids: &mut LayoutIds,
     scope: usize,
 ) -> Result<Vec<crate::dashboard::DashboardLayoutItem>> {
@@ -315,17 +319,15 @@ fn import_layout_nodes(
                 let mut retained_items = Vec::with_capacity(group.items.len());
                 for item in group.items {
                     if let Some(index) = import_panel(item.panel, out, scope)? {
-                        if item.behavior.repeat.is_some() || item.behavior.conditions.is_some() {
-                            out.auto_grid_behaviors.insert(index, item.behavior);
-                        }
-                        retained_items.push(crate::dashboard::autogrid::AutoGridItem {
-                            index,
+                        retained_items.push(crate::dashboard::AutoGridItem {
+                            id: crate::dashboard::PanelId::source(index),
                             fit_content: item.fit_content,
+                            behavior: item.behavior,
                         });
                     }
                 }
                 items.push(crate::dashboard::DashboardLayoutItem::AutoGrid(
-                    crate::dashboard::autogrid::DashboardAutoGrid {
+                    crate::dashboard::DashboardAutoGrid {
                         options: group.options,
                         items: retained_items,
                     },
@@ -333,11 +335,11 @@ fn import_layout_nodes(
             }
             model::LayoutNode::Panel(panel) => {
                 if let Some(index) = import_panel(panel, out, scope)? {
-                    items.push(crate::dashboard::DashboardLayoutItem::Panel(index));
+                    items.push(crate::dashboard::DashboardLayoutItem::panel(index));
                 }
             }
             model::LayoutNode::Row(row) => {
-                let id = crate::dashboard::RowId::new(ids.next_row);
+                let id = crate::dashboard::RowId(ids.next_row);
                 ids.next_row += 1;
                 let child_scope = import_scope(row.variables, scope, out);
                 let children = import_layout_nodes(row.children, out, ids, child_scope)?;
@@ -352,7 +354,7 @@ fn import_layout_nodes(
                 ));
             }
             model::LayoutNode::Tabs(group) => {
-                let id = crate::dashboard::TabGroupId::new(ids.next_tabs);
+                let id = crate::dashboard::TabGroupId(ids.next_tabs);
                 ids.next_tabs += 1;
                 let mut tabs = Vec::with_capacity(group.tabs.len());
                 for tab in group.tabs {
@@ -371,7 +373,9 @@ fn import_layout_nodes(
     Ok(items)
 }
 
-fn parse_value_mappings(raw: Option<&serde_json::Value>) -> (Vec<crate::ui::ValueMapping>, bool) {
+fn parse_value_mappings(
+    raw: Option<&serde_json::Value>,
+) -> (Vec<crate::dashboard::panel::ValueMapping>, bool) {
     let Some(raw) = raw else {
         return (Vec::new(), true);
     };
@@ -404,7 +408,7 @@ fn parse_value_mappings(raw: Option<&serde_json::Value>) -> (Vec<crate::ui::Valu
                 .map(str::to_owned);
             match (value, text) {
                 (Some(value), Some(text)) => {
-                    mappings.push(crate::ui::ValueMapping { value, text });
+                    mappings.push(crate::dashboard::panel::ValueMapping { value, text });
                 }
                 _ => fully_supported = false,
             }
@@ -419,14 +423,21 @@ struct LayoutIds {
     next_tabs: usize,
 }
 
+/// Whether an imported min interval is a non-zero duration such as `30s` or `>1m`.
+fn is_min_interval(text: &str) -> bool {
+    let text = text.trim();
+    let text = text.strip_prefix('>').unwrap_or(text).trim();
+    !text.is_empty() && humantime::parse_duration(text).is_ok_and(|interval| !interval.is_zero())
+}
+
 /// Keeps a min interval that is a duration or references a variable, which
 /// resolves when queries run; anything else is dropped with a diagnostic.
 fn checked_min_interval(
     interval: Option<model::MinInterval>,
-    out: &mut DashboardImport,
+    out: &mut ImportedDashboard,
 ) -> Option<String> {
     let interval = interval?;
-    if interval.text.contains('$') || crate::app::parse_min_interval(&interval.text).is_some() {
+    if interval.text.contains('$') || is_min_interval(&interval.text) {
         return Some(interval.text);
     }
     out.diagnostics.push(ImportDiagnostic::new(
@@ -442,17 +453,17 @@ fn checked_min_interval(
 
 fn query_mode_for_target(
     instant: Option<bool>,
-    panel_type: crate::app::PanelType,
-) -> crate::app::QueryMode {
+    panel_type: crate::dashboard::panel::PanelType,
+) -> crate::dashboard::panel::QueryMode {
     match instant {
-        Some(true) => crate::app::QueryMode::Instant,
-        Some(false) => crate::app::QueryMode::Range,
+        Some(true) => crate::dashboard::panel::QueryMode::Instant,
+        Some(false) => crate::dashboard::panel::QueryMode::Range,
         None => default_query_mode_for_panel(panel_type),
     }
 }
 
-fn parse_summary_calc(value: &serde_json::Value) -> Option<crate::app::SummaryCalc> {
-    use crate::app::SummaryCalc;
+fn parse_summary_calc(value: &serde_json::Value) -> Option<crate::dashboard::panel::SummaryCalc> {
+    use crate::dashboard::panel::SummaryCalc;
     let options = value.as_object()?;
     if options
         .keys()
@@ -488,20 +499,24 @@ fn parse_summary_calc(value: &serde_json::Value) -> Option<crate::app::SummaryCa
     }
 }
 
-fn default_query_mode_for_panel(panel_type: crate::app::PanelType) -> crate::app::QueryMode {
+fn default_query_mode_for_panel(
+    panel_type: crate::dashboard::panel::PanelType,
+) -> crate::dashboard::panel::QueryMode {
     match panel_type {
-        crate::app::PanelType::Gauge
-        | crate::app::PanelType::BarGauge
-        | crate::app::PanelType::Table => crate::app::QueryMode::Instant,
-        _ => crate::app::QueryMode::Range,
+        crate::dashboard::panel::PanelType::Gauge
+        | crate::dashboard::panel::PanelType::BarGauge
+        | crate::dashboard::panel::PanelType::Table => crate::dashboard::panel::QueryMode::Instant,
+        _ => crate::dashboard::panel::QueryMode::Range,
     }
 }
 
-fn graph_options_from_custom(custom: Option<&model::GraphCustom>) -> crate::app::GraphOptions {
+fn graph_options_from_custom(
+    custom: Option<&model::GraphCustom>,
+) -> crate::dashboard::panel::GraphOptions {
     let Some(custom) = custom else {
-        return crate::app::GraphOptions::default();
+        return crate::dashboard::panel::GraphOptions::default();
     };
-    crate::app::GraphOptions {
+    crate::dashboard::panel::GraphOptions {
         draw_style: parse_graph_draw_style(custom.draw_style.as_deref()),
         show_points: parse_graph_point_mode(custom.show_points.as_deref()),
         fill_opacity: custom.fill_opacity.map(|value| value.min(100) as u8),
@@ -518,20 +533,20 @@ fn graph_options_from_custom(custom: Option<&model::GraphCustom>) -> crate::app:
 fn thresholds_from_model(
     thresholds: Option<model::Thresholds>,
     custom: Option<&model::GraphCustom>,
-) -> Option<crate::app::Thresholds> {
+) -> Option<crate::dashboard::panel::Thresholds> {
     let thresholds = thresholds?;
     let mode = match thresholds.mode.as_deref() {
-        Some("percentage") => crate::app::ThresholdMode::Percentage,
-        _ => crate::app::ThresholdMode::Absolute,
+        Some("percentage") => crate::dashboard::panel::ThresholdMode::Percentage,
+        _ => crate::dashboard::panel::ThresholdMode::Absolute,
     };
     let mut steps: Vec<_> = thresholds
         .steps
         .into_iter()
         .map(|step| {
             let color = step.color.unwrap_or_else(|| "green".to_string());
-            crate::app::ThresholdStep {
+            crate::dashboard::panel::ThresholdStep {
                 value: step.value,
-                color: crate::theme::parse_grafana_color(&color),
+                color: super::parse_grafana_color(&color),
             }
         })
         .collect();
@@ -542,7 +557,7 @@ fn thresholds_from_model(
             .partial_cmp(&b_value)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    (!steps.is_empty()).then(|| crate::app::Thresholds {
+    (!steps.is_empty()).then(|| crate::dashboard::panel::Thresholds {
         mode,
         steps,
         style: Some(
@@ -553,34 +568,34 @@ fn thresholds_from_model(
     })
 }
 
-fn parse_graph_draw_style(value: Option<&str>) -> crate::app::GraphDrawStyle {
+fn parse_graph_draw_style(value: Option<&str>) -> crate::dashboard::panel::GraphDrawStyle {
     match value {
-        Some("points") => crate::app::GraphDrawStyle::Points,
-        Some("bars") => crate::app::GraphDrawStyle::Bars,
-        _ => crate::app::GraphDrawStyle::Line,
+        Some("points") => crate::dashboard::panel::GraphDrawStyle::Points,
+        Some("bars") => crate::dashboard::panel::GraphDrawStyle::Bars,
+        _ => crate::dashboard::panel::GraphDrawStyle::Line,
     }
 }
 
-fn parse_graph_point_mode(value: Option<&str>) -> crate::app::GraphPointMode {
+fn parse_graph_point_mode(value: Option<&str>) -> crate::dashboard::panel::GraphPointMode {
     match value {
-        Some("always") => crate::app::GraphPointMode::Always,
-        Some("never") => crate::app::GraphPointMode::Never,
-        _ => crate::app::GraphPointMode::Auto,
+        Some("always") => crate::dashboard::panel::GraphPointMode::Always,
+        Some("never") => crate::dashboard::panel::GraphPointMode::Never,
+        _ => crate::dashboard::panel::GraphPointMode::Auto,
     }
 }
 
-fn parse_graph_axis_placement(value: Option<&str>) -> crate::app::GraphAxisPlacement {
+fn parse_graph_axis_placement(value: Option<&str>) -> crate::dashboard::panel::GraphAxisPlacement {
     match value {
-        Some("hidden") => crate::app::GraphAxisPlacement::Hidden,
-        _ => crate::app::GraphAxisPlacement::Visible,
+        Some("hidden") => crate::dashboard::panel::GraphAxisPlacement::Hidden,
+        _ => crate::dashboard::panel::GraphAxisPlacement::Visible,
     }
 }
 
-fn parse_graph_stacking_mode(value: Option<&str>) -> crate::app::GraphStackingMode {
+fn parse_graph_stacking_mode(value: Option<&str>) -> crate::dashboard::panel::GraphStackingMode {
     match value {
-        Some("normal") => crate::app::GraphStackingMode::Normal,
-        Some("percent") => crate::app::GraphStackingMode::Percent,
-        _ => crate::app::GraphStackingMode::Off,
+        Some("normal") => crate::dashboard::panel::GraphStackingMode::Normal,
+        Some("percent") => crate::dashboard::panel::GraphStackingMode::Percent,
+        _ => crate::dashboard::panel::GraphStackingMode::Off,
     }
 }
 
@@ -599,15 +614,16 @@ fn parse_refresh_rate_ms(refresh: &str) -> Option<u64> {
 fn import_scope(
     variables: Vec<model::Variable>,
     parent: usize,
-    out: &mut DashboardImport,
+    out: &mut ImportedDashboard,
 ) -> usize {
     if variables.is_empty() {
         return parent;
     }
-    let scope = out.variable_state.scopes.len();
-    out.variable_state
+    let scope = out.spec.variables.scopes.len();
+    out.spec
+        .variables
         .scopes
-        .push(crate::dashboard::variables::VariableScope {
+        .push(crate::dashboard::VariableScope {
             parent: Some(parent),
             variables: variables.into_iter().filter_map(|v| v.retained).collect(),
         });

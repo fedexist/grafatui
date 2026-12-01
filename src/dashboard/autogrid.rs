@@ -1,4 +1,5 @@
-use crate::display_units::{LOGICAL_CELL_HEIGHT_PX, LOGICAL_CELL_WIDTH_PX};
+use super::PanelId;
+use super::units::{LOGICAL_CELL_HEIGHT_PX, LOGICAL_CELL_WIDTH_PX};
 
 /// AutoGrid dimensions normalized to terminal cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,10 +38,22 @@ pub(crate) struct DashboardAutoGrid {
     pub(crate) items: Vec<AutoGridItem>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AutoGridItem {
-    pub(crate) index: usize,
+    pub(crate) id: PanelId,
     pub(crate) fit_content: Option<bool>,
+    /// Repeat and condition behavior declared by this AutoGrid item.
+    pub(crate) behavior: AutoGridBehavior,
+}
+
+impl Default for AutoGridItem {
+    fn default() -> Self {
+        Self {
+            id: PanelId::source(0),
+            fit_content: None,
+            behavior: AutoGridBehavior::default(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -48,13 +61,14 @@ pub(crate) fn test_items(indices: Vec<usize>) -> Vec<AutoGridItem> {
     indices
         .into_iter()
         .map(|index| AutoGridItem {
-            index,
+            id: PanelId::source(index),
             fit_content: None,
+            behavior: AutoGridBehavior::default(),
         })
         .collect()
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AutoGridBehavior {
     pub(crate) repeat: Option<String>,
     pub(crate) conditions: Option<super::conditions::Conditions>,

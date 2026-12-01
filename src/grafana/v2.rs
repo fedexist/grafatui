@@ -261,16 +261,16 @@ fn normalize_variables(
                 .as_ref()
                 .zip(variable.query_path.as_ref())
                 .filter(|_| variable.kind.as_deref() == Some("query"))
-                .map(|(query, path)| super::TemplateQueryVar {
+                .map(|(query, path)| crate::dashboard::QueryVariable {
                     name: variable.name.clone(),
                     query: query.clone(),
                     regex: variable.regex.clone(),
                     query_path: path.clone(),
                     refresh: match variable.refresh {
                         Some(model::VariableRefresh::OnTimeRangeChange) => {
-                            super::VariableRefresh::OnTimeRangeChange
+                            crate::dashboard::VariableRefreshPolicy::OnTimeRangeChange
                         }
-                        _ => super::VariableRefresh::OnLoad,
+                        _ => crate::dashboard::VariableRefreshPolicy::OnLoad,
                     },
                 });
             variable.retained = Some(variables::retain(

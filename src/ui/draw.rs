@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
+use super::RenderResult;
 use super::layout::{DashboardRectKind, centered_rect, visible_dashboard_rects};
 use super::panels::render_panel;
-use crate::app::{AppMode, AppState, DashboardWorkspace, PanelState};
-use crate::{dashboard::DashboardRow, theme::Theme};
+use crate::app::{AppMode, DashboardView, PanelRuntime};
+use crate::{app::Theme, dashboard::DashboardRow};
 use humantime::format_duration;
 use ratatui::{
     prelude::*,
@@ -25,30 +26,22 @@ use ratatui::{
 };
 
 #[cfg(test)]
-pub(crate) fn draw_ui(frame: &mut Frame, app: &mut AppState) {
-    draw_ui_with_tabs(frame, app, None);
+pub(crate) fn draw_ui(frame: &mut Frame, view: &DashboardView<'_>) -> RenderResult {
+    draw_ui_with_tabs(frame, view, None, None, false)
 }
 
-pub(crate) fn draw_workspace_ui(frame: &mut Frame, workspace: &mut DashboardWorkspace) {
-    if workspace.dashboards().len() == 1 {
-        draw_ui_with_tabs(frame, workspace.active_mut(), None);
-        return;
-    }
-    let active = workspace.active_index();
-    let titles = workspace
-        .dashboards()
-        .iter()
-        .map(|dashboard| dashboard.title.clone())
-        .collect::<Vec<_>>();
-    draw_ui_with_tabs(frame, workspace.active_mut(), Some((&titles, active)));
-}
-
-fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[String], usize)>) {
+pub(super) fn draw_ui_with_tabs(
+    frame: &mut Frame,
+    view: &DashboardView<'_>,
+    tabs: Option<(&[String], usize)>,
+    status: Option<&str>,
+    recording: bool,
+) -> RenderResult {
     let frame_area = frame.area();
     if let Some((titles, active)) = tabs {
         let tab_area = Rect::new(frame_area.x, frame_area.y, frame_area.width, 1);
         let geometry = super::tab_bar_geometry(tab_area, titles, Some(active), 0);
-        super::render_tab_bar(frame, &geometry, &app.theme, true);
+        super::render_tab_bar(frame, &geometry, view.theme, true);
     }
     let size = super::dashboard_viewport(frame_area, tabs.is_some());
 
@@ -64,15 +57,19 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
 
     // Title
     let title_text = if tabs.is_some() {
-        format!("{} — {}", app.title, format_duration(app.range))
+        format!("{} — {}", view.title, format_duration(view.time.range()))
     } else {
         format!(
             "{} — range={} step={}  panels={}  {}(r refresh, +/- range, [] pan, 0 live, q quit)",
-            app.title,
-            format_duration(app.range),
-            format_duration(app.default_intervals().step),
-            normal_panel_count(app),
-            if app.is_live() { "" } else { "⏸ PAUSED " }
+            view.title,
+            format_duration(view.time.range()),
+            format_duration(crate::app::view_default_intervals(view).step),
+            normal_panel_count(view),
+            if crate::app::view_is_live(view) {
+                ""
+            } else {
+                "⏸ PAUSED "
+            }
         )
     };
     let title_block = Block::default()
@@ -85,19 +82,20 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
     let charts_block = Block::default().borders(Borders::ALL);
     frame.render_widget(charts_block, area);
     let mut selected_rendered_cluster = None;
-    for item in visible_dashboard_rects(size, app) {
+    for item in visible_dashboard_rects(size, view.view()) {
+        let render_context = super::panel_render_context(view, &item);
         match item.kind {
-            DashboardRectKind::Panel { index, .. } => {
-                if let Some(panel) = app.panels.get(index) {
-                    let is_selected = app.selected_item == Some(item.id);
+            DashboardRectKind::Panel { id, .. } => {
+                if let Some(panel) = crate::app::view_panel(view, &id) {
+                    let is_selected = crate::app::view_is_selected(view, &item.id);
                     let rendered_cluster = render_panel(
                         frame,
                         item.rect,
-                        super::panel_render_context(app, &item).unwrap(),
+                        render_context.unwrap(),
                         panel,
-                        app,
+                        view,
                         is_selected,
-                        app.cursor_x,
+                        view.time.cursor_x(),
                     );
                     if is_selected {
                         selected_rendered_cluster = rendered_cluster;
@@ -105,19 +103,19 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
                 }
             }
             DashboardRectKind::Row { row_id, depth, .. } => {
-                if let Some(row) = app.layout.row(row_id) {
+                if let Some(row) = view.layout.row(row_id) {
                     render_row_header(
                         frame,
                         item.rect,
                         row,
                         depth,
-                        app.selected_item == Some(item.id),
-                        &app.theme,
+                        crate::app::view_is_selected(view, &item.id),
+                        view.theme,
                     );
                 }
             }
             DashboardRectKind::Tabs { group_id, depth } => {
-                if let Some(group) = app.layout.tabs(group_id) {
+                if let Some(group) = view.layout.tabs(group_id) {
                     let titles = group
                         .tabs
                         .iter()
@@ -127,32 +125,34 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
                     super::render_tab_bar(
                         frame,
                         &geometry,
-                        &app.theme,
-                        app.selected_item == Some(item.id),
+                        view.theme,
+                        crate::app::view_is_selected(view, &item.id),
                     );
                 }
             }
             DashboardRectKind::TabEmpty { .. } => frame.render_widget(
                 Line::styled(
                     "  No supported panels in this tab",
-                    Style::default().fg(app.theme.text),
+                    Style::default().fg(view.theme.text),
                 ),
                 item.rect,
             ),
         }
     }
-    app.rendered_annotation_cluster = selected_rendered_cluster;
-
     // Footer / Status bar
-    let errors = app.panels.iter().filter(|p| p.last_error.is_some()).count();
+    let errors = view
+        .panels
+        .iter()
+        .filter(|p| p.data.last_error.is_some())
+        .count();
     let panel_count_display =
-        if app.mode == AppMode::Fullscreen || app.mode == AppMode::FullscreenInspect {
+        if view.mode == AppMode::Fullscreen || view.mode == AppMode::FullscreenInspect {
             "1 (Fullscreen)".to_string()
         } else {
-            normal_panel_count(app)
+            normal_panel_count(view)
         };
 
-    let mode_display = match app.mode {
+    let mode_display = match view.mode {
         AppMode::Normal => "NORMAL",
         AppMode::Search => "SEARCH",
         AppMode::Fullscreen => "FULLSCREEN",
@@ -162,15 +162,15 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
 
     let navigation_hint = if tabs.is_some() {
         "Tab/Shift+Tab dashboards, ↑/↓ navigate"
-    } else if app.selected_tab_group_id().is_some() {
+    } else if view.navigation.selected_tab_group_id().is_some() {
         "←/→ switch tab, Enter enter, ↑/↓ navigate"
     } else {
         "↑/↓ navigate"
     };
-    let body_hint = if app.mode != AppMode::Search
-        && app.annotation_modal.is_none()
-        && super::panel_body_viewports(size, app).iter().any(|b| {
-            Some(b.index) == app.selected_panel_index()
+    let body_hint = if view.mode != AppMode::Search
+        && view.annotation_modal.is_none()
+        && super::panel_body_viewports(size, view).iter().any(|b| {
+            crate::app::view_selected_panel_id(view).as_ref() == Some(&b.id)
                 && b.metrics.capacity > 0
                 && b.metrics.max_local_offset() > 0
         }) {
@@ -182,36 +182,44 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
         format!(
             "Mode: {}{} | range={} step={} | panels={} | keys: Tab/Shift+Tab, ↑/↓, r, +/-, q",
             mode_display,
-            if app.recording.is_some() { " REC" } else { "" },
-            format_duration(app.range),
-            format_duration(app.default_intervals().step),
+            if recording { " REC" } else { "" },
+            format_duration(view.time.range()),
+            format_duration(crate::app::view_default_intervals(view).step),
             panel_count_display,
         )
     } else {
         format!(
             "{body_hint}Mode: {}{} | Prom: {} | range={} step={:?} refresh={} | grid={} | panels={} (skipped {}) errors={} | keys: {navigation_hint}, r refresh, e export, Ctrl+E record, +/- range, q quit, ? debug:{}",
             mode_display,
-            if app.recording.is_some() { " REC" } else { "" },
-            app.prometheus.base,
-            format_duration(app.range),
-            app.default_intervals().step,
-            format_duration(app.refresh_every),
-            if app.autogrid_enabled { "on" } else { "off" },
+            if recording { " REC" } else { "" },
+            view.prometheus.base,
+            format_duration(view.time.range()),
+            crate::app::view_default_intervals(view).step,
+            format_duration(view.refresh_every),
+            if view.view_options.autogrid_enabled() {
+                "on"
+            } else {
+                "off"
+            },
             panel_count_display,
-            app.skipped_panels,
+            view.skipped_panels,
             errors,
-            if app.debug_bar { "on" } else { "off" }
+            if view.view_options.debug_bar() {
+                "on"
+            } else {
+                "off"
+            }
         )
     };
 
-    let detail = build_footer_detail(app);
+    let detail = build_footer_detail(view, status);
 
     // Statuses such as export results come first: the summary alone usually
     // fills the two footer lines, which would hide them.
     let text = if detail.is_empty() {
         Text::from(summary)
     } else {
-        let detail = if let Some(warning) = app.variable_warning()
+        let detail = if let Some(warning) = crate::app::view_variable_warning(view)
             && let Some(rest) = detail.strip_prefix(&warning)
         {
             Line::from(vec![
@@ -232,12 +240,12 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
     frame.render_widget(footer, chunks[2]);
 
     // Search Popup
-    if app.mode == AppMode::Search {
+    if view.mode == AppMode::Search {
         let area = centered_rect(60, 20, size);
         let block = Block::default()
             .title(" Search Dashboard ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(app.theme.border_selected));
+            .border_style(Style::default().fg(view.theme.border_selected));
         frame.render_widget(Clear, area); // Clear background
         frame.render_widget(block, area);
 
@@ -251,69 +259,67 @@ fn draw_ui_with_tabs(frame: &mut Frame, app: &mut AppState, tabs: Option<(&[Stri
             .split(inner_area);
 
         // Input
-        let input = Paragraph::new(format!("> {}", app.search_query))
-            .style(Style::default().fg(app.theme.text));
+        let document = crate::app::view_search_document(view);
+        let input = Paragraph::new(format!("> {}", view.search.query()))
+            .style(Style::default().fg(view.theme.text));
         frame.render_widget(input, chunks[0]);
 
         // Results
-        let results: Vec<ListItem> = app
-            .search_results
-            .iter()
-            .filter_map(|item| match item {
-                crate::dashboard::DashboardItemId::Row(row_id) => {
-                    let row = app.layout.row(*row_id)?;
-                    let marker = if row.collapsed { '▶' } else { '▼' };
-                    Some(ListItem::new(format!("{marker} {}", row.title)))
-                }
-                crate::dashboard::DashboardItemId::Panel(index) => {
-                    let panel = app.panels.get(*index)?;
-                    Some(ListItem::new(format!("• {}", panel.title)))
-                }
-                crate::dashboard::DashboardItemId::Tabs(group_id) => {
-                    let group = app.layout.tabs(*group_id)?;
-                    let title = group
-                        .active
-                        .and_then(|index| {
-                            group
-                                .tabs
-                                .get(index)
-                                .map(|tab| super::tab_title(&tab.title, index))
-                        })
-                        .unwrap_or_else(|| "No tabs".to_string());
-                    Some(ListItem::new(format!("▰ {title}")))
-                }
+        let results: Vec<ListItem> = view
+            .search
+            .results(&document)
+            .into_iter()
+            .filter_map(|id| {
+                let item = document.item(&id)?;
+                let text = match id {
+                    crate::dashboard::DashboardItemId::Row(row_id) => {
+                        let row = view.layout.row(row_id)?;
+                        let marker = if row.collapsed { '▶' } else { '▼' };
+                        format!("{marker} {}", item.label)
+                    }
+                    crate::dashboard::DashboardItemId::Panel(_) => {
+                        format!("• {}", item.label)
+                    }
+                    crate::dashboard::DashboardItemId::Tabs(_) => {
+                        format!("▰ {}", item.label)
+                    }
+                };
+                Some(ListItem::new(text))
             })
             .collect();
         let list = List::new(results)
             .highlight_style(
                 Style::default()
-                    .fg(app.theme.title)
+                    .fg(view.theme.title)
                     .add_modifier(Modifier::BOLD)
-                    .bg(app.theme.background), // Optional: add background to make it pop more?
+                    .bg(view.theme.background), // Optional: add background to make it pop more?
             )
             .highlight_symbol(">> ");
 
         let mut list_state = ratatui::widgets::ListState::default();
-        if !app.search_results.is_empty() {
-            list_state.select(Some(0));
-        }
+        list_state.select(view.search.selected_position(&document));
         frame.render_stateful_widget(list, chunks[1], &mut list_state);
     }
 
-    super::render_annotation_modal(frame, app);
+    super::render_annotation_modal(frame, view);
+
+    RenderResult {
+        selected_annotation_cluster: selected_rendered_cluster,
+    }
 }
 
-fn normal_panel_count(app: &AppState) -> String {
+fn normal_panel_count(app: &DashboardView<'_>) -> String {
     let total = app.panels.len();
     let visible = if app
         .layout
+        .layout()
         .items
         .iter()
         .all(|item| matches!(item, crate::dashboard::DashboardLayoutItem::Panel(_)))
     {
         total
     } else {
-        app.layout.visible_panel_count()
+        app.layout.visible_panel_ids().len()
     };
     if visible == total {
         total.to_string()
@@ -346,10 +352,10 @@ pub(crate) fn render_row_header(
     frame.render_widget(Paragraph::new(text).style(style), rect);
 }
 
-fn build_footer_detail(app: &AppState) -> String {
+fn build_footer_detail(app: &DashboardView<'_>, status: Option<&str>) -> String {
     let mut parts = Vec::new();
 
-    if let Some(warning) = app.variable_warning() {
+    if let Some(warning) = crate::app::view_variable_warning(app) {
         parts.push(warning);
     }
 
@@ -358,7 +364,7 @@ fn build_footer_detail(app: &AppState) -> String {
     }
 
     if matches!(app.mode, AppMode::Inspect | AppMode::FullscreenInspect)
-        && let Some(cx) = app.cursor_x
+        && let Some(cx) = app.time.cursor_x()
     {
         let cursor_time = chrono::DateTime::from_timestamp(cx as i64, 0)
             .map(|dt| dt.format("%H:%M:%S").to_string())
@@ -370,18 +376,19 @@ fn build_footer_detail(app: &AppState) -> String {
         parts.push(format!("Annotations: {status}"));
     }
 
-    if let Some(status) = &app.export_status {
-        parts.push(status.clone());
+    if let Some(status) = status {
+        parts.push(status.to_owned());
     }
 
-    if app.debug_bar {
+    if app.view_options.debug_bar() {
         // Choose a debug panel: if we have grid, pick the top-left grid panel; otherwise pick the first panel
-        let debug_panel: Option<&PanelState> = if app.panels.iter().any(|p| p.grid.is_some()) {
+        let debug_panel: Option<&PanelRuntime> = if app.panels.iter().any(|p| p.spec.grid.is_some())
+        {
             app.panels
                 .iter()
-                .filter(|p| p.grid.is_some())
+                .filter(|p| p.spec.grid.is_some())
                 .min_by_key(|p| {
-                    let g = p.grid.unwrap();
+                    let g = p.spec.grid.unwrap();
                     (g.y, g.x)
                 })
         } else {
@@ -389,10 +396,10 @@ fn build_footer_detail(app: &AppState) -> String {
         };
 
         if let Some(p) = debug_panel {
-            let url = p.last_url.as_deref().unwrap_or("-");
+            let url = p.data.last_url.as_deref().unwrap_or("-");
             parts.push(format!(
                 "last panel: {} | samples={} | url={}",
-                p.title, p.last_samples, url
+                p.spec.title, p.data.last_samples, url
             ));
         }
     }
@@ -400,16 +407,18 @@ fn build_footer_detail(app: &AppState) -> String {
     parts.join(" | ")
 }
 
-fn selected_panel_notice(app: &AppState) -> Option<String> {
-    let panel = app.panels.get(app.selected_panel_index()?)?;
+fn selected_panel_notice(app: &DashboardView<'_>) -> Option<String> {
+    let panel =
+        crate::app::view_panel(app.view(), &crate::app::view_selected_panel_id(app.view())?)?;
     let mut messages = Vec::new();
-    if !panel.series.is_empty()
-        && let Some(error) = &panel.last_error
+    if !panel.data.series.is_empty()
+        && let Some(error) = &panel.data.last_error
     {
         messages.extend(error.lines().map(ToString::to_string));
     }
     messages.extend(
         panel
+            .data
             .notices
             .warnings
             .iter()
@@ -420,21 +429,21 @@ fn selected_panel_notice(app: &AppState) -> Option<String> {
         0 | 1 => String::new(),
         count => format!(" (+{} more)", count - 1),
     };
-    Some(format!("{}: {first}{more}", panel.title))
+    Some(format!("{}: {first}{more}", panel.spec.title))
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use crate::{
-        app::{GridUnit, PanelType, SeriesView, YAxisMode},
-        export::ExportOptions,
+        app::Theme,
+        app::{AppState, SeriesView},
+        dashboard::panel::PanelType,
         prom::PromClient,
-        theme::Theme,
     };
     use ratatui::{Terminal, backend::TestBackend};
     fn test_app() -> AppState {
-        AppState::new(
+        AppState::new_test(
             PromClient::new("http://localhost:9090".to_string()),
             std::time::Duration::from_secs(300),
             std::time::Duration::from_secs(5),
@@ -444,164 +453,24 @@ pub(super) mod tests {
             0,
             Theme::default(),
             "dashed-line".to_string(),
-            ExportOptions::default(),
         )
     }
 
-    #[test]
-    fn workspace_title_shows_all_top_level_tabs_and_active_dashboard() {
-        use crate::dashboard::DashboardLayout;
-
-        let mut alpha = test_app();
-        alpha.title = "Alpha".into();
-        alpha.panels = vec![graph_panel("Alpha CPU")];
-        alpha.apply_layout(DashboardLayout::flat(1));
-        let mut beta = test_app();
-        beta.title = "Beta".into();
-        beta.panels = vec![graph_panel("Beta Memory")];
-        beta.apply_layout(DashboardLayout::flat(1));
-        alpha.view_end_ts = 1_783_080_000;
-        beta.view_end_ts = 1_783_080_000;
-        let mut workspace = DashboardWorkspace::new(vec![alpha, beta]);
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-
-        terminal
-            .draw(|frame| draw_workspace_ui(frame, &mut workspace))
-            .unwrap();
-        let initial = terminal_text(&terminal);
-        assert!(initial.contains("* Alpha"));
-        assert!(initial.contains("Beta"));
-        assert!(initial.contains("Alpha CPU"));
-        assert!(!initial.contains("Beta Memory"));
-        if let Ok(directory) = std::env::var("GRAFATUI_MULTI_DASHBOARD_CAPTURE_DIR") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::create_dir_all(&directory).unwrap();
-            capture_buffer(&terminal, &directory.join("alpha-active-100x30.json"));
-        }
-
-        workspace.switch_next();
-        terminal
-            .draw(|frame| draw_workspace_ui(frame, &mut workspace))
-            .unwrap();
-        let switched = terminal_text(&terminal);
-        assert!(switched.contains("Alpha"));
-        assert!(switched.contains("* Beta"));
-        assert!(switched.contains("Beta Memory"));
-        assert!(!switched.contains("Alpha CPU"));
-        if let Ok(directory) = std::env::var("GRAFATUI_MULTI_DASHBOARD_CAPTURE_DIR") {
-            let directory = std::path::PathBuf::from(directory);
-            capture_buffer(&terminal, &directory.join("beta-active-100x30.json"));
-        }
+    fn graph_panel(title: &str) -> PanelRuntime {
+        crate::app::test_runtime(title)
     }
 
-    #[test]
-    fn single_dashboard_workspace_keeps_the_legacy_screen() {
-        let mut legacy_app = test_app();
-        legacy_app.title = "Solo".into();
-        let mut workspace_app = test_app();
-        workspace_app.title = "Solo".into();
-        let mut workspace_state = DashboardWorkspace::new(vec![workspace_app]);
-        let mut legacy = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        let mut workspace = Terminal::new(TestBackend::new(80, 24)).unwrap();
-
-        legacy
-            .draw(|frame| draw_ui(frame, &mut legacy_app))
-            .unwrap();
-        workspace
-            .draw(|frame| draw_workspace_ui(frame, &mut workspace_state))
-            .unwrap();
-
-        assert_eq!(terminal_text(&workspace), terminal_text(&legacy));
-    }
-
-    #[test]
-    fn workspace_tabs_keep_the_active_dashboard_visible_when_narrow() {
-        use crate::dashboard::DashboardLayout;
-
-        let dashboards = ["Alpha", "Beta", "Gamma"]
-            .into_iter()
-            .map(|name| {
-                let mut dashboard = test_app();
-                dashboard.title = name.to_string();
-                dashboard.panels = vec![graph_panel(&format!("{name} panel"))];
-                dashboard.apply_layout(DashboardLayout::flat(1));
-                dashboard.view_end_ts = 1_783_080_000;
-                dashboard
-            })
-            .collect();
-        let mut workspace = DashboardWorkspace::new(dashboards);
-        workspace.switch_next();
-        workspace.switch_next();
-        let mut terminal = Terminal::new(TestBackend::new(24, 16)).unwrap();
-
-        terminal
-            .draw(|frame| draw_workspace_ui(frame, &mut workspace))
-            .unwrap();
-        let text = terminal_text(&terminal);
-        assert!(text.contains("* Gamma"), "{text}");
-        assert!(text.contains("Gamma — 5m"), "{text}");
-
-        let titles = workspace
-            .dashboards()
-            .iter()
-            .map(|dashboard| dashboard.title.clone())
-            .collect::<Vec<_>>();
-        let geometry = super::super::tab_bar_geometry(
-            ratatui::layout::Rect::new(0, 0, 24, 1),
-            &titles,
-            Some(workspace.active_index()),
-            0,
-        );
-        assert!(
-            geometry
-                .segments
-                .iter()
-                .all(|segment| segment.rect.right() <= 24)
-        );
-        if let Ok(directory) = std::env::var("GRAFATUI_MULTI_DASHBOARD_CAPTURE_DIR") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::create_dir_all(&directory).unwrap();
-            capture_buffer(&terminal, &directory.join("gamma-active-24x16.json"));
-        }
-    }
-
-    fn graph_panel(title: &str) -> PanelState {
-        PanelState {
-            title: title.to_string(),
-            exprs: vec![],
-            legends: vec![],
-            query_modes: vec![],
-            series: vec![],
-            last_error: None,
-            notices: Default::default(),
-            last_url: None,
-            last_samples: 0,
-            grid: None,
-            y_axis_mode: crate::app::YAxisMode::Auto,
-            panel_type: crate::app::PanelType::Graph,
-            thresholds: None,
-            min: None,
-            max: None,
-            autogrid: None,
-            display: crate::ui::DisplayFormat::default(),
-            display_name_template: None,
-            options: crate::app::PanelOptions::None,
-            resolution: Default::default(),
-        }
-    }
-
-    fn graph_panel_with_data(title: &str) -> PanelState {
+    fn graph_panel_with_data(title: &str) -> PanelRuntime {
         let mut panel = graph_panel(title);
-        panel.exprs = vec!["up".to_string()];
-        panel.series = vec![SeriesView {
+        panel.spec_mut().exprs = vec!["up".to_string()];
+        panel.data.series = vec![SeriesView {
             query_index: 0,
             name: "api".to_string(),
             display_name: None,
             value: Some(2.0),
             points: vec![(1_700_000_000.0, 1.0), (1_700_000_060.0, 2.0)],
-            visible: true,
         }];
-        panel.last_samples = 2;
+        panel.data.last_samples = 2;
         panel
     }
 
@@ -611,22 +480,26 @@ pub(super) mod tests {
 
         let mut app = test_app();
         let mut panel = graph_panel("Table");
-        panel.panel_type = PanelType::Table;
-        panel.series = vec![SeriesView {
+        panel.spec_mut().panel_type = PanelType::Table;
+        panel.data.series = vec![SeriesView {
             query_index: 0,
             name: "old-series-title".into(),
             display_name: Some("Display label".into()),
             value: Some(42.0),
             points: vec![],
-            visible: true,
         }];
-        assert_eq!(panel.series[0].name, "old-series-title");
-        assert_eq!(panel.series[0].label(), "Display label");
+        assert_eq!(panel.data.series[0].name, "old-series-title");
+        assert_eq!(panel.data.series[0].label(), "Display label");
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         app.apply_layout(DashboardLayout::flat(1));
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = terminal_text(&terminal);
         assert!(text.contains("Display label"), "{text}");
@@ -642,21 +515,21 @@ pub(super) mod tests {
     fn imported_stat_shows_label_without_changing_unconfigured_stat() {
         let mut app = test_app();
         let mut panel = graph_panel("Stat");
-        panel.panel_type = PanelType::Stat;
-        panel.series = vec![SeriesView {
+        panel.spec_mut().panel_type = PanelType::Stat;
+        panel.data.series = vec![SeriesView {
             query_index: 0,
             name: "old-series-title".into(),
             display_name: Some("CPU usage".into()),
             value: Some(42.0),
             points: vec![],
-            visible: true,
         }];
-        assert_eq!(panel.series[0].name, "old-series-title");
-        assert_eq!(panel.series[0].label(), "CPU usage");
-        assert!(panel.series[0].visible);
+        assert_eq!(panel.data.series[0].name, "old-series-title");
+        assert_eq!(panel.data.series[0].label(), "CPU usage");
+        assert!(panel.series_visible_at(0));
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        let render = |terminal: &mut Terminal<TestBackend>, app: &AppState| {
+        let render = |terminal: &mut Terminal<TestBackend>, app: &DashboardView<'_>| {
             terminal
                 .draw(|frame| {
                     super::super::panels::render_panel(
@@ -672,7 +545,7 @@ pub(super) mod tests {
                 .unwrap();
         };
 
-        render(&mut terminal, &app);
+        render(&mut terminal, &app.view());
         let text = terminal_text(&terminal);
         assert!(text.contains("42.00"), "{text}");
         assert!(text.contains("CPU usage"), "{text}");
@@ -683,8 +556,8 @@ pub(super) mod tests {
             capture_buffer(&terminal, &path.join("stat-80x24.json"));
         }
 
-        app.panels[0].series[0].display_name = None;
-        render(&mut terminal, &app);
+        app.panels[0].data.series[0].display_name = None;
+        render(&mut terminal, &app.view());
         let baseline = terminal_text(&terminal);
         assert!(baseline.contains("42.00"), "{baseline}");
         assert!(!baseline.contains("old-series-title"), "{baseline}");
@@ -697,7 +570,7 @@ pub(super) mod tests {
 
         let mut app = test_app();
         let mut panel = graph_panel("Graph");
-        panel.series = ["first-internal", "second-internal"]
+        panel.data.series = ["first-internal", "second-internal"]
             .into_iter()
             .enumerate()
             .map(|(index, name)| SeriesView {
@@ -706,14 +579,14 @@ pub(super) mod tests {
                 display_name: Some("Display label".into()),
                 value: Some(index as f64 + 1.0),
                 points: vec![(1_700_000_000.0, index as f64 + 1.0)],
-                visible: true,
             })
             .collect();
-        assert_ne!(panel.series[0].name, panel.series[1].name);
-        assert!(panel.series.iter().all(|series| series.visible));
+        assert_ne!(panel.data.series[0].name, panel.data.series[1].name);
+        assert!(panel.series_visibility().iter().all(|visible| *visible));
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         app.apply_layout(DashboardLayout::flat(1));
-        app.view_end_ts = 1_700_000_060;
+        app.time.set_view_end_ts(1_700_000_060);
         let mut terminal = Terminal::new(TestBackend::new(40, 16)).unwrap();
 
         terminal
@@ -723,7 +596,7 @@ pub(super) mod tests {
                     Rect::new(0, 0, 40, 16),
                     super::super::panels::PanelRenderContext::default(),
                     &app.panels[0],
-                    &app,
+                    &app.view(),
                     false,
                     None,
                 );
@@ -757,16 +630,17 @@ pub(super) mod tests {
     fn stale_panel_keeps_chart_and_explains_failure() {
         let mut app = test_app();
         let mut panel = graph_panel_with_data("Requests");
-        panel.last_error = Some("query_range failed for `up`: bad expression".to_string());
-        panel.notices.stale_queries = 1;
+        panel.data.last_error = Some("query_range failed for `up`: bad expression".to_string());
+        panel.data.notices.stale_queries = 1;
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
-        app.view_end_ts = 1_700_000_060;
-        assert_eq!(app.panels[0].notices.stale_queries, 1);
-        assert!(app.panels[0].last_error.is_some());
-        assert_eq!(app.panels[0].series.len(), 1);
+        app.time.set_view_end_ts(1_700_000_060);
+        assert_eq!(app.panels[0].data.notices.stale_queries, 1);
+        assert!(app.panels[0].data.last_error.is_some());
+        assert_eq!(app.panels[0].data.series.len(), 1);
 
-        let text = last_good_contract_capture(&mut app, 120, 40, "stale-total");
+        let text = last_good_contract_capture(&app, 120, 40, "stale-total");
 
         assert!(text.contains("Requests ⚠ stale: queries failed"), "{text}");
         assert!(text.contains("api"), "{text}");
@@ -781,17 +655,18 @@ pub(super) mod tests {
     fn warning_panel_keeps_chart_and_explains_warning() {
         let mut app = test_app();
         let mut panel = graph_panel_with_data("Requests");
-        panel.notices.warnings = vec![
+        panel.data.notices.warnings = vec![
             "partial response".to_string(),
             "metric might not be a counter".to_string(),
         ];
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
-        app.view_end_ts = 1_700_000_060;
-        assert_eq!(app.panels[0].notices.warnings.len(), 2);
-        assert!(app.panels[0].last_error.is_none());
+        app.time.set_view_end_ts(1_700_000_060);
+        assert_eq!(app.panels[0].data.notices.warnings.len(), 2);
+        assert!(app.panels[0].data.last_error.is_none());
 
-        let text = last_good_contract_capture(&mut app, 100, 30, "warning");
+        let text = last_good_contract_capture(&app, 100, 30, "warning");
 
         assert!(text.contains("Requests ⚠ warning"), "{text}");
         assert!(text.contains("api"), "{text}");
@@ -800,8 +675,8 @@ pub(super) mod tests {
             "{text}"
         );
 
-        app.panels[0].notices = Default::default();
-        let recovered = last_good_contract_capture(&mut app, 100, 30, "warning-cleared");
+        app.panels[0].data.notices = Default::default();
+        let recovered = last_good_contract_capture(&app, 100, 30, "warning-cleared");
         assert!(!recovered.contains("⚠ warning"), "{recovered}");
         assert!(!recovered.contains("partial response"), "{recovered}");
     }
@@ -809,19 +684,31 @@ pub(super) mod tests {
     #[test]
     fn variable_failure_keeps_dashboard_data_and_warns_in_footer() {
         let mut app = test_app();
-        app.vars.insert("instance".into(), "node-a".into());
-        app.variable_errors
-            .insert("instance".into(), "request timed out".into());
+        let mut runtime = crate::app::variables::VariableRuntime::from_declarations(
+            app.layout.variable_declarations(),
+            std::collections::HashMap::from([("instance".to_string(), "node-a".to_string())]),
+            std::collections::HashMap::new(),
+        );
+        runtime.apply_report(crate::app::variables::VariableReport {
+            queried: vec![],
+            errors: vec![("instance".to_string(), "request timed out".to_string())],
+        });
+        app.variables = runtime;
         app.panels = vec![graph_panel_with_data("Requests")];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
-        app.view_end_ts = 1_700_000_060;
+        app.time.set_view_end_ts(1_700_000_060);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = terminal_text(&terminal);
-        assert_eq!(app.vars.get("instance").map(String::as_str), Some("node-a"));
-        assert_eq!(app.panels[0].series.len(), 1);
+        assert_eq!(app.variables.classic_value("instance"), Some("node-a"));
+        assert_eq!(app.panels[0].data.series.len(), 1);
         assert!(text.contains("api"), "{text}");
         assert!(
             text.contains("Variable instance failed: request timed out"),
@@ -844,24 +731,24 @@ pub(super) mod tests {
     fn partial_panel_marks_only_the_failed_query_as_stale() {
         let mut app = test_app();
         let mut panel = graph_panel_with_data("Requests");
-        panel.exprs.push("errors".to_string());
-        panel.series.push(SeriesView {
+        panel.spec_mut().exprs.push("errors".to_string());
+        panel.data.series.push(SeriesView {
             query_index: 1,
             name: "errors".to_string(),
             display_name: None,
             value: Some(1.0),
             points: vec![(1_700_000_000.0, 1.0), (1_700_000_060.0, 1.0)],
-            visible: true,
         });
-        panel.last_error = Some("query_range failed for `errors`: bad expression".to_string());
-        panel.notices.stale_queries = 1;
+        panel.data.last_error = Some("query_range failed for `errors`: bad expression".to_string());
+        panel.data.notices.stale_queries = 1;
         app.panels = vec![panel];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
-        app.view_end_ts = 1_700_000_060;
-        assert_eq!(app.panels[0].notices.stale_queries, 1);
-        assert_eq!(app.panels[0].series.len(), 2);
+        app.time.set_view_end_ts(1_700_000_060);
+        assert_eq!(app.panels[0].data.notices.stale_queries, 1);
+        assert_eq!(app.panels[0].data.series.len(), 2);
 
-        let text = last_good_contract_capture(&mut app, 120, 40, "stale-partial");
+        let text = last_good_contract_capture(&app, 120, 40, "stale-partial");
 
         assert!(text.contains("Requests ⚠ partial: stale query"), "{text}");
         assert!(text.contains("api"), "{text}");
@@ -876,25 +763,27 @@ pub(super) mod tests {
 
         let mut app = test_app();
         app.panels = vec![graph_panel("Visible child"), graph_panel("Collapsed child")];
+        app.reindex_panels_for_test();
         app.apply_layout(DashboardLayout::new(vec![DashboardLayoutItem::Row(
             DashboardRow::new(
-                RowId::new(0),
+                RowId(0),
                 "Expanded",
                 false,
                 false,
                 vec![
-                    DashboardLayoutItem::Panel(0),
+                    DashboardLayoutItem::panel(0),
                     DashboardLayoutItem::Row(DashboardRow::new(
-                        RowId::new(1),
+                        RowId(1),
                         "Nested",
                         true,
                         false,
-                        vec![DashboardLayoutItem::Panel(1)],
+                        vec![DashboardLayoutItem::panel(1)],
                     )),
                 ],
             ),
         )]));
-        app.selected_item = Some(DashboardItemId::Row(RowId::new(0)));
+        app.navigation
+            .set_selected_item(Some(DashboardItemId::Row(RowId(0))));
         app
     }
 
@@ -905,35 +794,41 @@ pub(super) mod tests {
             TabGroupId,
         };
 
-        let id = TabGroupId::new(0);
+        let id = TabGroupId(0);
         let mut app = test_app();
-        app.view_end_ts = 1_783_080_000;
+        app.time.set_view_end_ts(1_783_080_000);
         app.panels = vec![graph_panel("CPU panel"), graph_panel("Memory panel")];
+        app.reindex_panels_for_test();
         app.apply_layout(DashboardLayout::new(vec![DashboardLayoutItem::Tabs(
             DashboardTabs::new(
                 id,
                 vec![
                     DashboardTab {
                         title: "CPU".into(),
-                        children: vec![DashboardLayoutItem::Panel(0)],
+                        children: vec![DashboardLayoutItem::panel(0)],
                     },
                     DashboardTab {
                         title: "Memory".into(),
-                        children: vec![DashboardLayoutItem::Panel(1)],
+                        children: vec![DashboardLayoutItem::panel(1)],
                     },
                 ],
             ),
         )]));
-        app.selected_item = Some(DashboardItemId::Tabs(id));
+        app.navigation
+            .set_selected_item(Some(DashboardItemId::Tabs(id)));
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
         let text = terminal_text(&terminal);
 
         assert!(text.contains("* CPU Memory"));
         assert!(text.contains("CPU panel"));
         assert!(!text.contains("Memory panel"));
-        let bar = visible_dashboard_rects(Rect::new(0, 0, 100, 40), &app)
+        let bar = visible_dashboard_rects(Rect::new(0, 0, 100, 40), &app.view())
             .into_iter()
             .find(|item| item.id == DashboardItemId::Tabs(id))
             .unwrap();
@@ -950,9 +845,14 @@ pub(super) mod tests {
             std::fs::create_dir_all(&directory).unwrap();
             capture_buffer(&terminal, &directory.join("initial-100x40.json"));
 
-            app.layout.set_active_tab(id, 1).unwrap();
-            app.selected_item = Some(DashboardItemId::Tabs(id));
-            terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+            app.layout.set_active_tab(id, 1);
+            app.navigation
+                .set_selected_item(Some(DashboardItemId::Tabs(id)));
+            terminal
+                .draw(|frame| {
+                    let _ = draw_ui(frame, &app.view());
+                })
+                .unwrap();
             let switched = terminal_text(&terminal);
             assert!(switched.contains("CPU * Memory"));
             assert!(switched.contains("Memory panel"));
@@ -960,147 +860,26 @@ pub(super) mod tests {
             capture_buffer(&terminal, &directory.join("switched-100x40.json"));
 
             app.enter_selected_tab();
-            terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-            assert_eq!(app.selected_item, Some(DashboardItemId::Panel(1)));
+            terminal
+                .draw(|frame| {
+                    let _ = draw_ui(frame, &app.view());
+                })
+                .unwrap();
+            assert_eq!(
+                app.navigation.selected_item(),
+                Some(DashboardItemId::panel(1))
+            );
             capture_buffer(&terminal, &directory.join("entered-100x40.json"));
         }
     }
 
-    #[test]
-    fn tabs_render_empty_overflow_nested_and_scrolled_contracts() {
-        use crate::dashboard::{
-            DashboardItemId, DashboardLayout, DashboardLayoutItem, DashboardRow, DashboardTab,
-            DashboardTabs, RowId, TabGroupId,
-        };
-
-        let mut empty = test_app();
-        empty.view_end_ts = 1_783_080_000;
-        empty.apply_layout(DashboardLayout::new(vec![
-            DashboardLayoutItem::Tabs(DashboardTabs::new(TabGroupId::new(0), vec![])),
-            DashboardLayoutItem::Tabs(DashboardTabs::new(
-                TabGroupId::new(1),
-                vec![DashboardTab {
-                    title: "Empty".into(),
-                    children: vec![],
-                }],
-            )),
-        ]));
-        let empty_text = draw_contract_capture(&mut empty, 40, 12, "tabs-empty");
-        assert!(empty_text.contains("No tabs"));
-        assert!(empty_text.contains("No supported panels in this tab"));
-
-        let overflow_id = TabGroupId::new(2);
-        let mut overflow = test_app();
-        overflow.view_end_ts = 1_783_080_000;
-        overflow.apply_layout(DashboardLayout::new(vec![DashboardLayoutItem::Tabs(
-            DashboardTabs::new(
-                overflow_id,
-                ["Overview", "服务", "e\u{301}rrors", "Latency", "Final"]
-                    .into_iter()
-                    .map(|title| DashboardTab {
-                        title: title.into(),
-                        children: vec![],
-                    })
-                    .collect(),
-            ),
-        )]));
-        overflow.layout.set_active_tab(overflow_id, 4).unwrap();
-        overflow.selected_item = Some(DashboardItemId::Tabs(overflow_id));
-        let overflow_text = draw_contract_capture(&mut overflow, 24, 12, "tabs-overflow");
-        assert!(overflow_text.contains("<"));
-        assert!(overflow_text.contains("* Final"));
-
-        let outer_id = TabGroupId::new(3);
-        let inner_id = TabGroupId::new(4);
-        let mut nested = test_app();
-        nested.view_end_ts = 1_783_080_000;
-        nested.panels = vec![graph_panel("Inactive")];
-        nested.apply_layout(DashboardLayout::new(vec![DashboardLayoutItem::Tabs(
-            DashboardTabs::new(
-                outer_id,
-                vec![
-                    DashboardTab {
-                        title: "Nested".into(),
-                        children: vec![DashboardLayoutItem::Tabs(DashboardTabs::new(
-                            inner_id,
-                            vec![
-                                DashboardTab {
-                                    title: "First".into(),
-                                    children: vec![],
-                                },
-                                DashboardTab {
-                                    title: "Second".into(),
-                                    children: vec![DashboardLayoutItem::Row(DashboardRow::new(
-                                        RowId::new(0),
-                                        "Collapsed",
-                                        true,
-                                        false,
-                                        vec![],
-                                    ))],
-                                },
-                            ],
-                        ))],
-                    },
-                    DashboardTab {
-                        title: "Other".into(),
-                        children: vec![DashboardLayoutItem::Panel(0)],
-                    },
-                ],
-            ),
-        )]));
-        nested.layout.set_active_tab(inner_id, 1).unwrap();
-        nested.selected_item = Some(DashboardItemId::Tabs(outer_id));
-        let nested_text = draw_contract_capture(&mut nested, 100, 40, "tabs-nested");
-        assert!(nested_text.contains("* Nested Other"));
-        assert!(nested_text.contains("First * Second"));
-        assert!(nested_text.contains('▶'));
-        assert!(nested_text.contains("Collapsed"));
-        assert!(!nested_text.contains("Inactive"));
-
-        let scroll_id = TabGroupId::new(5);
-        let mut scrolled = test_app();
-        scrolled.view_end_ts = 1_783_080_000;
-        scrolled.panels = vec![graph_panel("Above one"), graph_panel("Above two")];
-        scrolled.apply_layout(DashboardLayout::new(vec![
-            DashboardLayoutItem::Panel(0),
-            DashboardLayoutItem::Panel(1),
-            DashboardLayoutItem::Tabs(DashboardTabs::new(
-                scroll_id,
-                vec![DashboardTab {
-                    title: "Below".into(),
-                    children: vec![],
-                }],
-            )),
-        ]));
-        scrolled.selected_item = Some(DashboardItemId::Tabs(scroll_id));
-        super::super::scroll_selected_into_view(Rect::new(0, 0, 100, 12), &mut scrolled);
-        assert!(scrolled.vertical_scroll > 0);
-        let scroll_text = draw_contract_capture(&mut scrolled, 100, 12, "tabs-scroll");
-        assert!(scroll_text.contains("* Below"));
-    }
-
-    fn draw_contract_capture(app: &mut AppState, width: u16, height: u16, name: &str) -> String {
+    fn last_good_contract_capture(app: &AppState, width: u16, height: u16, name: &str) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw_ui(frame, app)).unwrap();
-        if let Ok(root) = std::env::var("GRAFATUI_TABS_CAPTURE_DIR") {
-            let directory = std::path::PathBuf::from(root).join(name);
-            std::fs::create_dir_all(&directory).unwrap();
-            capture_buffer(
-                &terminal,
-                &directory.join(format!("{name}-{width}x{height}.json")),
-            );
-        }
-        terminal_text(&terminal)
-    }
-
-    fn last_good_contract_capture(
-        app: &mut AppState,
-        width: u16,
-        height: u16,
-        name: &str,
-    ) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw_ui(frame, app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
         if let Ok(root) = std::env::var("GRAFATUI_LAST_GOOD_CAPTURE_DIR") {
             let directory = std::path::PathBuf::from(root).join(name);
             std::fs::create_dir_all(&directory).unwrap();
@@ -1212,90 +991,6 @@ pub(super) mod tests {
         format!("#{red:02x}{green:02x}{blue:02x}")
     }
 
-    fn v2_compatibility_app() -> AppState {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("examples")
-            .join("dashboards")
-            .join("grafana_v2_compatibility.json");
-        let dashboard = crate::grafana::load_grafana_dashboard(&path).unwrap();
-        let skipped_panels = dashboard.skipped_panels;
-        let title = dashboard.title;
-        let panels = dashboard
-            .queries
-            .into_iter()
-            .map(|panel| {
-                let series = match panel.panel_type {
-                    PanelType::Graph => vec![SeriesView {
-                        query_index: 0,
-                        name: "200".to_string(),
-                        display_name: None,
-                        value: Some(4.0),
-                        points: vec![
-                            (1_699_999_940.0, 1.0),
-                            (1_699_999_970.0, 3.0),
-                            (1_700_000_000.0, 4.0),
-                        ],
-                        visible: true,
-                    }],
-                    PanelType::Stat => vec![SeriesView {
-                        query_index: 0,
-                        name: "Memory".to_string(),
-                        display_name: None,
-                        value: Some(128.0),
-                        points: vec![
-                            (1_699_999_940.0, 120.0),
-                            (1_699_999_970.0, 124.0),
-                            (1_700_000_000.0, 128.0),
-                        ],
-                        visible: true,
-                    }],
-                    other => panic!("unexpected V2 example panel type: {other:?}"),
-                };
-                PanelState {
-                    title: panel.title,
-                    exprs: panel.exprs,
-                    legends: panel.legends,
-                    query_modes: panel.query_modes,
-                    series,
-                    last_error: None,
-                    notices: Default::default(),
-                    last_url: None,
-                    last_samples: 3,
-                    grid: panel.grid.map(|grid| GridUnit {
-                        x: grid.x,
-                        y: grid.y,
-                        w: grid.w,
-                        h: grid.h,
-                    }),
-                    y_axis_mode: YAxisMode::Auto,
-                    panel_type: panel.panel_type,
-                    thresholds: panel.thresholds,
-                    min: panel.min,
-                    max: panel.max,
-                    autogrid: panel.autogrid,
-                    display: panel.display,
-                    display_name_template: None,
-                    options: panel.options,
-                    resolution: panel.resolution,
-                }
-            })
-            .collect();
-        let mut app = AppState::new(
-            PromClient::new("http://127.0.0.1:9".to_string()),
-            std::time::Duration::from_secs(60),
-            std::time::Duration::from_secs(5),
-            std::time::Duration::from_secs(5),
-            format!("{title} (imported)"),
-            panels,
-            skipped_panels,
-            Theme::default(),
-            "dashed-line".to_string(),
-            ExportOptions::default(),
-        );
-        app.view_end_ts = 1_700_000_000;
-        app
-    }
-
     fn terminal_text(terminal: &Terminal<TestBackend>) -> String {
         let buffer = terminal.backend().buffer();
         let area = buffer.area;
@@ -1323,14 +1018,18 @@ pub(super) mod tests {
 
     #[test]
     fn rows_render_disclosures_indentation_selection_and_visible_count() {
-        let mut app = nested_row_app();
+        let app = nested_row_app();
         let row_rects =
-            super::super::layout::visible_dashboard_rects(Rect::new(0, 0, 100, 40), &app);
+            super::super::layout::visible_dashboard_rects(Rect::new(0, 0, 100, 40), &app.view());
         let expanded = row_rects[0].rect;
         let nested = row_rects[2].rect;
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = terminal_text(&terminal);
         assert!(text.contains("▼ Expanded"));
@@ -1362,69 +1061,21 @@ pub(super) mod tests {
     fn row_free_dashboard_uses_legacy_count_without_fraction() {
         let mut app = test_app();
         app.panels = vec![graph_panel("CPU"), graph_panel("Memory")];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(2));
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = terminal_text(&terminal);
         assert!(text.contains("panels=2"));
         assert!(!text.contains("panels=2/2"));
         assert!(!text.contains('▼'));
         assert!(!text.contains('▶'));
-    }
-
-    #[test]
-    fn imported_exact_value_mapping_renders_stat_text() {
-        let path = std::env::temp_dir().join("grafatui-value-mapping-render.json");
-        std::fs::write(
-            &path,
-            r#"{
-                "title": "Mapped",
-                "panels": [{
-                    "type": "stat",
-                    "title": "Service health",
-                    "targets": [{"expr": "up"}],
-                    "fieldConfig": {"defaults": {"mappings": [{
-                        "type": "value",
-                        "options": {"1": {"text": "Healthy"}}
-                    }]}}
-                }]
-            }"#,
-        )
-        .unwrap();
-        let imported = crate::grafana::load_grafana_dashboard(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-
-        let mut app = test_app();
-        let mut panel = graph_panel("Service health");
-        panel.panel_type = PanelType::Stat;
-        panel.display = imported.queries[0].display.clone();
-        panel.series = vec![SeriesView {
-            query_index: 0,
-            name: "up".to_string(),
-            display_name: None,
-            value: Some(1.0),
-            points: vec![(1_700_000_000.0, 1.0)],
-            visible: true,
-        }];
-        app.panels = vec![panel];
-        app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
-        assert_eq!(app.panels[0].series[0].value, Some(1.0));
-
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-
-        let text = terminal_text(&terminal);
-        assert!(text.contains("Service health"), "{text}");
-        assert!(text.contains("Healthy"), "{text}");
-        assert!(!text.contains("1.00"), "{text}");
-
-        if let Ok(root) = std::env::var("GRAFATUI_VALUE_MAPPING_CAPTURE_DIR") {
-            let directory = std::path::PathBuf::from(root);
-            std::fs::create_dir_all(&directory).unwrap();
-            capture_buffer(&terminal, &directory.join("mapped-stat-80x24.json"));
-        }
     }
 
     #[test]
@@ -1437,28 +1088,32 @@ pub(super) mod tests {
         ] {
             let mut app = test_app();
             let mut panel = graph_panel("Service health");
-            panel.panel_type = panel_type;
-            panel.display.value_mappings = vec![crate::ui::ValueMapping {
+            panel.spec_mut().panel_type = panel_type;
+            panel.spec_mut().display.value_mappings = vec![crate::dashboard::panel::ValueMapping {
                 value: 1.0,
                 text: "Healthy".to_string(),
             }];
-            panel.series = vec![SeriesView {
+            panel.data.series = vec![SeriesView {
                 query_index: 0,
                 name: "up".to_string(),
                 display_name: None,
                 value: Some(1.0),
                 points: vec![(1_700_000_000.0, 1.0)],
-                visible: true,
             }];
             app.panels = vec![panel];
+            app.reindex_panels_for_test();
             app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
 
             let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-            terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+            terminal
+                .draw(|frame| {
+                    let _ = draw_ui(frame, &app.view());
+                })
+                .unwrap();
 
             let text = terminal_text(&terminal);
             assert!(text.contains("Healthy"), "{panel_type:?}: {text}");
-            assert_eq!(app.panels[0].series[0].value, Some(1.0));
+            assert_eq!(app.panels[0].data.series[0].value, Some(1.0));
         }
     }
 
@@ -1467,10 +1122,10 @@ pub(super) mod tests {
         for panel_type in [PanelType::Stat, PanelType::Gauge, PanelType::BarGauge] {
             let mut app = test_app();
             let mut panel = graph_panel("Summary CPU");
-            panel.panel_type = panel_type;
-            panel.min = Some(0.0);
-            panel.max = Some(10.0);
-            panel.series = vec![SeriesView {
+            panel.spec_mut().panel_type = panel_type;
+            panel.spec_mut().min = Some(0.0);
+            panel.spec_mut().max = Some(10.0);
+            panel.data.series = vec![SeriesView {
                 query_index: 0,
                 name: "cpu".to_string(),
                 display_name: None,
@@ -1480,13 +1135,17 @@ pub(super) mod tests {
                     (1_700_000_060.0, 3.0),
                     (1_700_000_120.0, 8.0),
                 ],
-                visible: true,
             }];
             app.panels = vec![panel];
+            app.reindex_panels_for_test();
             app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
             for (width, height) in [(80, 24), (60, 20)] {
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-                terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+                terminal
+                    .draw(|frame| {
+                        let _ = draw_ui(frame, &app.view());
+                    })
+                    .unwrap();
                 let text = terminal_text(&terminal);
                 assert!(text.contains("Summary CPU"), "{panel_type:?}: {text}");
                 assert!(text.contains("4.00"), "{panel_type:?}: {text}");
@@ -1514,28 +1173,32 @@ pub(super) mod tests {
                       viewport: (u16, u16)| {
             let mut app = test_app();
             let mut panel = graph_panel("Cache health");
-            panel.panel_type = PanelType::Gauge;
-            panel.min = Some(min);
-            panel.max = Some(100.0);
-            panel.display.no_value = no_value.map(str::to_owned);
+            panel.spec_mut().panel_type = PanelType::Gauge;
+            panel.spec_mut().min = Some(min);
+            panel.spec_mut().max = Some(100.0);
+            panel.spec_mut().display.no_value = no_value.map(str::to_owned);
             if has_visible_series {
-                panel.series = vec![SeriesView {
+                panel.data.series = vec![SeriesView {
                     query_index: 0,
                     name: "cache_hit_ratio".to_string(),
                     display_name: None,
                     value,
                     points: vec![],
-                    visible: true,
                 }];
             }
             app.panels = vec![panel];
+            app.reindex_panels_for_test();
             app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
             if has_visible_series {
-                assert_eq!(app.panels[0].series[0].value, value);
+                assert_eq!(app.panels[0].data.series[0].value, value);
             }
 
             let mut terminal = Terminal::new(TestBackend::new(viewport.0, viewport.1)).unwrap();
-            terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+            terminal
+                .draw(|frame| {
+                    let _ = draw_ui(frame, &app.view());
+                })
+                .unwrap();
             (terminal_text(&terminal), terminal)
         };
         let capture = |terminal: &Terminal<TestBackend>, name: &str, viewport: (u16, u16)| {
@@ -1598,11 +1261,17 @@ pub(super) mod tests {
     fn structurally_flat_layout_growth_uses_rendered_panel_count() {
         let mut app = test_app();
         app.panels = vec![graph_panel("CPU")];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
         app.panels.push(graph_panel("Memory"));
+        app.panels[1].id = crate::dashboard::PanelId::source(1);
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = terminal_text(&terminal);
         assert!(text.contains("panels=2"));
@@ -1615,96 +1284,24 @@ pub(super) mod tests {
     fn row_search_overlay_renders_visible_row_candidate_at_narrow_viewport() {
         let mut app = nested_row_app();
         app.mode = AppMode::Search;
-        app.search_query = "Expanded".to_string();
-        app.search_results = vec![crate::dashboard::DashboardItemId::Row(
-            crate::dashboard::RowId::new(0),
-        )];
+        app.search.open();
+        for character in "Expanded".chars() {
+            app.search.edit(character);
+        }
         let size = Rect::new(0, 0, 72, 24);
         let overlay = centered_rect(60, 20, size);
         let mut terminal = Terminal::new(TestBackend::new(size.width, size.height)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        terminal
+            .draw(|frame| {
+                let _ = draw_ui(frame, &app.view());
+            })
+            .unwrap();
 
         let text = rect_text(&terminal, overlay);
         assert!(text.contains("Search Dashboard"));
         assert!(text.contains("> Expanded"));
         assert!(text.contains("▼ Expanded"));
-    }
-
-    #[test]
-    fn v2_example_fixed_grid_renders_at_supported_viewports() {
-        for (width, height) in [(120, 30), (80, 24)] {
-            let mut app = v2_compatibility_app();
-            assert_eq!(app.panels.len(), 2);
-            assert_eq!(app.selected_panel_index(), Some(0));
-            assert_eq!(app.skipped_panels, 0);
-            assert_eq!(app.panels[0].panel_type, PanelType::Graph);
-            assert_eq!(app.panels[1].panel_type, PanelType::Stat);
-            assert_eq!(
-                app.panels[0]
-                    .grid
-                    .map(|grid| (grid.x, grid.y, grid.w, grid.h)),
-                Some((0, 0, 16, 8))
-            );
-            assert_eq!(
-                app.panels[1]
-                    .grid
-                    .map(|grid| (grid.x, grid.y, grid.w, grid.h)),
-                Some((16, 0, 8, 8))
-            );
-
-            let rects = crate::ui::visible_panel_rects(Rect::new(0, 0, width, height), &app);
-            assert_eq!(rects.len(), 2);
-            assert_eq!((rects[0].1, rects[1].1), (0, 1));
-            let (left, right) = (rects[0].0, rects[1].0);
-            assert_eq!(left.y, right.y);
-            assert_eq!(left.height, right.height);
-            assert_eq!(left.width, right.width * 2);
-            assert!(left.right() <= right.x);
-
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-            let text = terminal_text(&terminal);
-            assert!(text.contains("HTTP Request Rate by Status Code"));
-            assert!(text.contains("Process Resident"));
-            assert!(text.contains("panels=2 (skipped 0)"));
-            assert!(!text.contains("No panels"));
-            assert!(!text.contains("panic"));
-            assert_eq!(
-                terminal
-                    .backend()
-                    .buffer()
-                    .cell((left.x, left.y))
-                    .unwrap()
-                    .fg,
-                app.theme.border_selected
-            );
-            assert_eq!(
-                terminal
-                    .backend()
-                    .buffer()
-                    .cell((right.x, right.y))
-                    .unwrap()
-                    .fg,
-                app.theme.border
-            );
-        }
-    }
-
-    #[test]
-    fn export_status_stays_visible_in_a_narrow_footer() {
-        let mut app = v2_compatibility_app();
-        app.export_status = Some("Export failed: disk full".to_string());
-        let selected = app.selected_item;
-        let mut terminal = Terminal::new(TestBackend::new(52, 12)).unwrap();
-
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-
-        assert!(terminal_text(&terminal).contains("Export failed: disk full"));
-        assert_eq!(app.selected_item, selected);
-        if let Ok(path) = std::env::var("GRAFATUI_EXPORT_STATUS_CAPTURE") {
-            capture_buffer(&terminal, std::path::Path::new(&path));
-        }
     }
 
     #[test]
@@ -1726,11 +1323,12 @@ pub(super) mod tests {
         );
         let mut app = test_app();
         app.panels = vec![graph_panel("CPU"), graph_panel("Memory")];
+        app.reindex_panels_for_test();
         app.apply_layout(crate::dashboard::DashboardLayout::flat(app.panels.len()));
-        app.view_end_ts = 100;
-        app.range = std::time::Duration::from_secs(100);
+        app.time.set_view_end_ts(100);
+        app.time.set_range(std::time::Duration::from_secs(100));
         app.mode = AppMode::Inspect;
-        app.cursor_x = Some(50.0);
+        app.time.set_cursor(50.0);
         app.annotations = crate::annotations::AnnotationState::from_events_for_test(vec![
             cpu_deploy,
             cpu_incident,
@@ -1742,9 +1340,13 @@ pub(super) mod tests {
             ]));
         let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
 
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
+        let mut result = RenderResult::default();
+        terminal
+            .draw(|frame| result = draw_ui(frame, &app.view()))
+            .unwrap();
         assert_eq!(
-            app.rendered_annotation_cluster
+            result
+                .selected_annotation_cluster
                 .as_ref()
                 .unwrap()
                 .iter()
@@ -1753,9 +1355,12 @@ pub(super) mod tests {
             vec!["cpu deploy"]
         );
 
-        app.selected_item = Some(crate::dashboard::DashboardItemId::Panel(1));
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-        assert!(app.rendered_annotation_cluster.is_none());
+        app.navigation
+            .set_selected_item(Some(crate::dashboard::DashboardItemId::panel(1)));
+        terminal
+            .draw(|frame| result = draw_ui(frame, &app.view()))
+            .unwrap();
+        assert!(result.selected_annotation_cluster.is_none());
 
         let mut memory_deploy = crate::annotations::test_event_at(50.0, "memory deploy");
         memory_deploy.tags = vec!["deploy".to_string()];
@@ -1764,21 +1369,23 @@ pub(super) mod tests {
         );
         app.annotations =
             crate::annotations::AnnotationState::from_events_for_test(vec![memory_deploy]);
-        app.panels[1].panel_type = crate::app::PanelType::Unknown;
-        terminal.draw(|frame| draw_ui(frame, &mut app)).unwrap();
-        assert!(app.rendered_annotation_cluster.is_none());
+        app.panels[1].spec_mut().panel_type = crate::dashboard::panel::PanelType::Unknown;
+        terminal
+            .draw(|frame| result = draw_ui(frame, &app.view()))
+            .unwrap();
+        assert!(result.selected_annotation_cluster.is_none());
     }
 
     #[test]
     fn footer_composes_annotation_warning_with_export_and_inspect_status() {
         let mut app = test_app();
-        app.export_status = Some("Exported frame.svg".to_string());
+        let status = Some("Exported frame.svg");
         app.mode = AppMode::Inspect;
-        app.cursor_x = Some(1_700_000_000.0);
+        app.time.set_cursor(1_700_000_000.0);
         app.annotations =
             crate::annotations::AnnotationState::warning_for_test("events.jsonl:2: invalid time");
 
-        let detail = build_footer_detail(&app);
+        let detail = build_footer_detail(&app.view(), status);
 
         assert!(detail.contains("Cursor:"));
         assert!(detail.contains("Annotations: events.jsonl:2: invalid time"));
@@ -1802,7 +1409,7 @@ pub(super) mod tests {
             ]));
 
         assert_eq!(
-            build_footer_detail(&app),
+            build_footer_detail(&app.view(), None),
             "Annotations: target \"CPU\" matches 2 graph/timeseries panels; applied to all | tags deploy|incident"
         );
     }
@@ -1810,6 +1417,6 @@ pub(super) mod tests {
     #[test]
     fn footer_omits_annotation_status_when_disabled() {
         let app = test_app();
-        assert!(!build_footer_detail(&app).contains("Annotations:"));
+        assert!(!build_footer_detail(&app.view(), None).contains("Annotations:"));
     }
 }

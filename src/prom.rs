@@ -171,6 +171,13 @@ impl StatusError {
         };
         Self { status, message }
     }
+
+    /// Whether trying again could succeed: Prometheus answered with 429 or
+    /// a 5xx status, so it was overloaded or unavailable. A rejected query
+    /// fails the same way again.
+    fn is_retryable(&self) -> bool {
+        self.status.is_server_error() || self.status == reqwest::StatusCode::TOO_MANY_REQUESTS
+    }
 }
 
 /// Whether trying again could succeed: the connection failed, or Prometheus
@@ -179,9 +186,9 @@ fn is_retryable(error: &anyhow::Error) -> bool {
     if error.is::<TransportError>() {
         return true;
     }
-    error.downcast_ref::<StatusError>().is_some_and(|error| {
-        error.status.is_server_error() || error.status == reqwest::StatusCode::TOO_MANY_REQUESTS
-    })
+    error
+        .downcast_ref::<StatusError>()
+        .is_some_and(StatusError::is_retryable)
 }
 
 /// The start of a response body, for error messages.
@@ -374,7 +381,7 @@ impl PromClient {
 
         Ok(QueryResult {
             warnings: body.notices(),
-            series: body.data.result,
+            series: body.into_data().result,
         })
     }
 
@@ -400,7 +407,7 @@ impl PromClient {
         }
         let body: PromResponse<Vec<String>> = self.get_json(&url).await?;
         ensure_success(&body.status)?;
-        Ok(body.data)
+        Ok(body.into_data())
     }
 
     pub(crate) async fn query_instant_result_strings(
@@ -411,7 +418,7 @@ impl PromClient {
         let url = self.build_query_url(expr, time);
         let body: PromResponse<QueryInstantData> = self.get_json(&url).await?;
         ensure_success(&body.status)?;
-        Ok(body.data.result_strings())
+        Ok(body.into_data().result_strings())
     }
 
     pub(crate) async fn query_instant_series(&self, expr: &str, time: i64) -> Result<QueryResult> {
@@ -420,7 +427,7 @@ impl PromClient {
         ensure_success(&body.status)?;
         Ok(QueryResult {
             warnings: body.notices(),
-            series: body.data.into_series(time),
+            series: body.into_data().into_series(time),
         })
     }
 
@@ -479,18 +486,24 @@ fn ensure_success(status: &str) -> Result<()> {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-struct PromResponse<T> {
+struct PromResponse<PromData> {
     status: String,
-    data: T,
+    data: PromData,
     #[serde(default)]
     warnings: Vec<String>,
     #[serde(default)]
     infos: Vec<String>,
 }
 
-impl<T> PromResponse<T> {
+impl<PromData> PromResponse<PromData> {
     fn notices(&self) -> Vec<String> {
         self.warnings.iter().chain(&self.infos).cloned().collect()
+    }
+
+    /// The response's query payload, consuming the response. Take `notices`
+    /// first when both are needed; afterwards the response is gone.
+    fn into_data(self) -> PromData {
+        self.data
     }
 }
 
@@ -793,6 +806,36 @@ mod tests {
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
+    #[test]
+    fn retry_classification_is_unchanged() {
+        let too_many = StatusError::new(
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            r#"{"status":"error","errorType":"unavailable","error":"slow down"}"#,
+        );
+        let unavailable = StatusError::new(
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"status":"error","errorType":"unavailable","error":"too many queries"}"#,
+        );
+        let rejected = StatusError::new(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"status":"error","errorType":"bad_data","error":"parse error at char 4"}"#,
+        );
+
+        assert!(too_many.is_retryable());
+        assert!(unavailable.is_retryable());
+        assert!(!rejected.is_retryable());
+
+        assert!(is_retryable(&anyhow::Error::new(TransportError(
+            "request failed".to_string()
+        ))));
+        assert!(is_retryable(&anyhow::Error::new(too_many)));
+        assert!(is_retryable(&anyhow::Error::new(unavailable)));
+        assert!(!is_retryable(&anyhow::Error::new(rejected)));
+        assert!(!is_retryable(&anyhow!(
+            "parsing json: expected value (body: not json)"
+        )));
+    }
+
     #[tokio::test]
     async fn query_results_include_prometheus_warnings_and_infos() {
         let body = r#"{"status":"success","data":{"resultType":"matrix","result":[]},"warnings":["partial response"],"infos":["metric might not be a counter"]}"#;
@@ -819,6 +862,20 @@ mod tests {
 
         assert!(result.series.is_empty());
         assert_eq!(result.warnings, ["instant partial"]);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn instant_string_queries_return_formatted_samples() {
+        let body = r#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"job":"api"},"value":[1435781451.781,"1"]}]}}"#;
+        let (url, requests) = counting_server(ok_response(body)).await;
+
+        let strings = PromClient::new(url)
+            .query_instant_result_strings("up", 1_435_781_451)
+            .await
+            .unwrap();
+
+        assert_eq!(strings, [r#"{job="api"} 1"#]);
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
@@ -996,10 +1053,45 @@ mod tests {
 
         let resp: PromResponse<QueryRangeData> = serde_json::from_str(json).unwrap();
         assert_eq!(resp.status, "success");
-        assert_eq!(resp.data.result_type, "matrix");
-        assert_eq!(resp.data.result.len(), 1);
-        assert_eq!(resp.data.result[0].metric.get("job").unwrap(), "prometheus");
-        assert_eq!(resp.data.result[0].values.len(), 2);
+        let data = resp.into_data();
+        assert_eq!(data.result_type, "matrix");
+        assert_eq!(data.result.len(), 1);
+        assert_eq!(data.result[0].metric.get("job").unwrap(), "prometheus");
+        assert_eq!(data.result[0].values.len(), 2);
+    }
+
+    #[test]
+    fn instant_helpers_consume_response_data_through_the_boundary() {
+        let json = r#"
+        {
+            "status": "success",
+            "data": {
+                "resultType": "vector",
+                "result": [
+                    {
+                        "metric": { "instance": "node-1", "job": "node" },
+                        "value": [1435781451.781, "1"]
+                    }
+                ]
+            },
+            "warnings": ["instant partial"]
+        }
+        "#;
+
+        // `into_data` hands the response over, so each helper reads its own
+        // copy of the payload.
+        let strings: PromResponse<QueryInstantData> = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            strings.into_data().result_strings(),
+            vec![r#"{instance="node-1", job="node"} 1"#]
+        );
+
+        let series: PromResponse<QueryInstantData> = serde_json::from_str(json).unwrap();
+        assert_eq!(series.notices(), ["instant partial"]);
+        let series = series.into_data().into_series(1_435_781_451);
+        assert_eq!(series.len(), 1);
+        assert_eq!(series[0].metric.get("instance").unwrap(), "node-1");
+        assert_eq!(series[0].values, vec![(1_435_781_451.0, "1".to_string())]);
     }
 
     #[test]

@@ -1,11 +1,11 @@
+use super::super::ImportDiagnostic;
 use super::{
     JsonObject, model, optional_bool_from, parse_panel, require_array_from, require_expected_kind,
     require_object_from, require_string_from,
 };
 use crate::{
-    dashboard::autogrid::AutoGridOptions,
-    display_units::{LOGICAL_CELL_HEIGHT_PX, LOGICAL_CELL_WIDTH_PX},
-    grafana::ImportDiagnostic,
+    dashboard::AutoGridOptions,
+    dashboard::{LOGICAL_CELL_HEIGHT_PX, LOGICAL_CELL_WIDTH_PX},
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::Value;
@@ -74,7 +74,7 @@ pub(super) fn parse_auto_grid_layout(
             retained_items.push(model::AutoGridItem {
                 panel,
                 fit_content,
-                behavior: crate::dashboard::autogrid::AutoGridBehavior { repeat, conditions },
+                behavior: crate::dashboard::AutoGridBehavior { repeat, conditions },
             });
         }
     }

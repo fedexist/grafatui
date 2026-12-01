@@ -6,7 +6,7 @@ fn fill_screen_import_accepts_true_without_warnings() {
     json["spec"]["layout"]["spec"]["fillScreen"] = serde_json::json!(true);
     let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
     assert!(imported.diagnostics.is_empty());
-    assert_eq!(imported.layout.visible_panel_indices(), vec![0, 1, 2, 3]);
+    assert_eq!(visible_indices(&imported.spec.layout), vec![0, 1, 2, 3]);
 }
 
 #[test]
@@ -74,13 +74,14 @@ fn fill_screen_import_retains_defaults_custom_sizing_and_skipped_indices() {
         assert_eq!(auto_grid_options(&imported).row_height, 2);
         assert_eq!(
             imported
-                .queries
+                .spec
+                .panels
                 .iter()
                 .map(|p| p.title.as_str())
                 .collect::<Vec<_>>(),
             vec!["A", "C", "D"]
         );
-        assert_eq!(imported.layout.visible_panel_indices(), vec![0, 1, 2]);
-        assert_eq!(imported.skipped_panels, 1);
+        assert_eq!(visible_indices(&imported.spec.layout), vec![0, 1, 2]);
+        assert_eq!(imported.spec.skipped_panels, 1);
     }
 }

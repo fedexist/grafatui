@@ -1,4 +1,5 @@
-use crate::theme::Theme;
+use crate::app::Theme;
+use crate::dashboard::tab_title;
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -17,24 +18,6 @@ pub(crate) struct TabSegment {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TabBarGeometry {
     pub(crate) segments: Vec<TabSegment>,
-}
-
-pub(crate) fn tab_title(title: &str, index: usize) -> String {
-    let sanitized = title
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect::<String>();
-    if sanitized.trim().is_empty() {
-        format!("Tab {}", index + 1)
-    } else {
-        sanitized
-    }
 }
 
 pub(crate) fn truncate_title(title: &str, width: u16) -> String {

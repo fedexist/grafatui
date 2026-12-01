@@ -14,14 +14,19 @@
  * limitations under the License.
  */
 
-use crate::app::{AppState, PanelState};
+use crate::app::{DashboardView, PanelRuntime};
 use ratatui::{
     prelude::*,
     widgets::{Bar, BarChart, BarGroup, Block, Borders, Paragraph},
 };
 
-pub(super) fn render_bar_gauge(frame: &mut Frame, area: Rect, p: &PanelState, app: &AppState) {
-    let theme = &app.theme;
+pub(super) fn render_bar_gauge(
+    frame: &mut Frame,
+    area: Rect,
+    p: &PanelRuntime,
+    app: &DashboardView<'_>,
+) {
+    let theme = app.theme;
 
     let mut max_label_len = 3;
 
@@ -29,9 +34,10 @@ pub(super) fn render_bar_gauge(frame: &mut Frame, area: Rect, p: &PanelState, ap
 
     // Map intermediate valid series
     let mut valid_series: Vec<_> = p
+        .data
         .series
         .iter()
-        .filter(|s| s.visible && s.value.is_some())
+        .filter(|s| p.series_visible(s) && s.value.is_some())
         .collect();
 
     // Sort descending safely
@@ -49,7 +55,7 @@ pub(super) fn render_bar_gauge(frame: &mut Frame, area: Rect, p: &PanelState, ap
 
     for s in valid_series {
         let v = s.value.unwrap();
-        let text_value = p.display.format_value(Some(v));
+        let text_value = p.spec.display.format_value(Some(v));
         max_label_len = max_label_len.max(s.label().len()).max(text_value.len());
         let color = p.get_color_for_value(v).unwrap_or(theme.palette[0]);
         let bar = Bar::default()

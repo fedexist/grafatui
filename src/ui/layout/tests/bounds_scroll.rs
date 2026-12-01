@@ -1,5 +1,5 @@
 use super::super::autogrid::project_auto_grid;
-use crate::dashboard::autogrid::{AutoGridOptions, test_items};
+use crate::dashboard::{AutoGridOptions, test_items};
 
 // Capping only the natural height but not matched/fill heights must fail.
 #[test]
@@ -12,7 +12,8 @@ fn bounds_scroll_caps_survive_matching_and_fill() {
         ..Default::default()
     };
     let items = test_items(vec![0, 1, 2, 3]);
-    let measure = |i, _| [Some(7), Some(24), None, Some(3)][i];
+    let measure =
+        |i: &crate::dashboard::PanelId, _| [Some(7), Some(24), None, Some(3)][i.source_index()];
     for (width, height, fill, matching, want, extent, ys) in [
         (
             98,
@@ -77,7 +78,7 @@ fn bounds_scroll_caps_survive_matching_and_fill() {
 
 #[test]
 fn bounds_scroll_overrides_empty_and_wide_extents() {
-    use crate::dashboard::autogrid::AutoGridItem;
+    use crate::dashboard::AutoGridItem;
     let mut o = AutoGridOptions {
         fit_content: false,
         min_height: Some(0),
@@ -87,20 +88,23 @@ fn bounds_scroll_overrides_empty_and_wide_extents() {
     };
     let items = [
         AutoGridItem {
-            index: 0,
+            id: crate::dashboard::PanelId::source(0),
             fit_content: Some(true),
+            ..Default::default()
         },
         AutoGridItem {
-            index: 1,
+            id: crate::dashboard::PanelId::source(1),
             fit_content: Some(false),
+            ..Default::default()
         },
         AutoGridItem {
-            index: 2,
+            id: crate::dashboard::PanelId::source(2),
             fit_content: Some(true),
+            ..Default::default()
         },
     ];
     let p = project_auto_grid(0, 98, 70_000, 0, &o, &items, |i, _| {
-        [Some(100_000), Some(100_000), None][i]
+        [Some(100_000), Some(100_000), None][i.source_index()]
     });
     assert_eq!(p.content_height, 70_018);
     assert_eq!(

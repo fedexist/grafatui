@@ -1,7 +1,7 @@
 use super::{
     JsonObject, require_array_from, require_expected_kind, require_object_from, require_string_from,
 };
-use crate::dashboard::conditions::{Condition, Conditions, Operator};
+use crate::dashboard::{Condition, Conditions, Operator};
 use anyhow::{Result, anyhow, ensure};
 pub(super) fn parse(spec: &JsonObject, path: &str) -> Result<Option<Conditions>> {
     if !spec.contains_key("conditionalRendering") {

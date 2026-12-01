@@ -14,15 +14,16 @@
  * limitations under the License.
  */
 
-use crate::app::{PanelState, ThresholdMode, YAxisMode};
+use crate::app::{PanelRuntime, YAxisMode};
+use crate::dashboard::panel::ThresholdMode;
 
-pub(crate) fn calculate_y_bounds(p: &PanelState) -> [f64; 2] {
+pub(crate) fn calculate_y_bounds(p: &PanelRuntime) -> [f64; 2] {
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
     let mut has_data = false;
 
-    for s in &p.series {
-        if !s.visible {
+    for s in &p.data.series {
+        if !p.series_visible(s) {
             continue;
         }
         for &(_, v) in &s.points {
@@ -32,8 +33,8 @@ pub(crate) fn calculate_y_bounds(p: &PanelState) -> [f64; 2] {
 
     observe_thresholds(p, &mut min, &mut max, &mut has_data);
 
-    let explicit_min = p.min.filter(|value| value.is_finite());
-    let explicit_max = p.max.filter(|value| value.is_finite());
+    let explicit_min = p.spec.min.filter(|value| value.is_finite());
+    let explicit_max = p.spec.max.filter(|value| value.is_finite());
 
     if !has_data {
         return fallback_bounds(explicit_min, explicit_max);
@@ -44,7 +45,7 @@ pub(crate) fn calculate_y_bounds(p: &PanelState) -> [f64; 2] {
         max += 1.0;
     }
 
-    if p.y_axis_mode == YAxisMode::ZeroBased {
+    if p.view.y_axis_mode == YAxisMode::ZeroBased {
         if min > 0.0 {
             min = 0.0;
         } else if max < 0.0 {
@@ -79,8 +80,8 @@ pub(crate) fn calculate_y_bounds(p: &PanelState) -> [f64; 2] {
     ]
 }
 
-fn observe_thresholds(p: &PanelState, min: &mut f64, max: &mut f64, has_data: &mut bool) {
-    let Some(thresholds) = &p.thresholds else {
+fn observe_thresholds(p: &PanelRuntime, min: &mut f64, max: &mut f64, has_data: &mut bool) {
+    let Some(thresholds) = &p.spec.thresholds else {
         return;
     };
 
@@ -88,8 +89,8 @@ fn observe_thresholds(p: &PanelState, min: &mut f64, max: &mut f64, has_data: &m
         let value = match thresholds.mode {
             ThresholdMode::Absolute => step,
             ThresholdMode::Percentage => {
-                let min = p.min.unwrap_or(0.0);
-                let max = p.max.unwrap_or(100.0);
+                let min = p.spec.min.unwrap_or(0.0);
+                let max = p.spec.max.unwrap_or(100.0);
                 min + (step / 100.0) * (max - min)
             }
         };
@@ -119,46 +120,23 @@ fn fallback_bounds(explicit_min: Option<f64>, explicit_max: Option<f64>) -> [f64
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{
-        GraphOptions, PanelOptions, SeriesView, ThresholdMode, ThresholdStep, Thresholds,
-    };
+    use crate::app::SeriesView;
+    use crate::dashboard::panel::{ThresholdMode, ThresholdStep, Thresholds};
     use ratatui::style::Color;
 
-    fn create_test_panel() -> PanelState {
-        PanelState {
-            title: "test".to_string(),
-            exprs: vec![],
-            legends: vec![],
-            query_modes: vec![],
-            series: vec![],
-            last_error: None,
-            notices: Default::default(),
-            last_url: None,
-            last_samples: 0,
-            grid: None,
-            y_axis_mode: YAxisMode::Auto,
-            panel_type: crate::app::PanelType::Graph,
-            thresholds: None,
-            min: None,
-            max: None,
-            autogrid: None,
-            display: crate::ui::DisplayFormat::default(),
-            display_name_template: None,
-            options: PanelOptions::Graph(GraphOptions::default()),
-            resolution: Default::default(),
-        }
+    fn create_test_panel() -> PanelRuntime {
+        crate::app::test_runtime("test")
     }
 
     #[test]
     fn test_calculate_y_bounds_basic() {
         let mut p = create_test_panel();
-        p.series.push(SeriesView {
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "test".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 10.0), (1.0, 20.0)],
-            visible: true,
         });
 
         let bounds = calculate_y_bounds(&p);
@@ -169,13 +147,12 @@ mod tests {
     #[test]
     fn test_calculate_y_bounds_nan() {
         let mut p = create_test_panel();
-        p.series.push(SeriesView {
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "test".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 10.0), (1.0, f64::NAN), (2.0, 20.0)],
-            visible: true,
         });
 
         let bounds = calculate_y_bounds(&p);
@@ -186,13 +163,12 @@ mod tests {
     #[test]
     fn test_calculate_y_bounds_infinity() {
         let mut p = create_test_panel();
-        p.series.push(SeriesView {
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "test".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 10.0), (1.0, f64::INFINITY), (2.0, 20.0)],
-            visible: true,
         });
 
         let bounds = calculate_y_bounds(&p);
@@ -203,14 +179,13 @@ mod tests {
     #[test]
     fn test_calculate_y_bounds_zero_based() {
         let mut p = create_test_panel();
-        p.y_axis_mode = YAxisMode::ZeroBased;
-        p.series.push(SeriesView {
+        p.view.y_axis_mode = YAxisMode::ZeroBased;
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "test".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 10.0), (1.0, 20.0)],
-            visible: true,
         });
 
         let bounds = calculate_y_bounds(&p);
@@ -223,14 +198,13 @@ mod tests {
     #[test]
     fn test_calculate_y_bounds_respects_explicit_min() {
         let mut p = create_test_panel();
-        p.min = Some(0.0);
-        p.series.push(SeriesView {
+        p.spec_mut().min = Some(0.0);
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "requests".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 4.5), (1.0, 11_200.0)],
-            visible: true,
         });
 
         let bounds = calculate_y_bounds(&p);
@@ -242,16 +216,15 @@ mod tests {
     #[test]
     fn test_calculate_y_bounds_includes_threshold_lines() {
         let mut p = create_test_panel();
-        p.min = Some(0.0);
-        p.series.push(SeriesView {
+        p.spec_mut().min = Some(0.0);
+        p.data.series.push(SeriesView {
             query_index: 0,
             name: "latency".to_string(),
             display_name: None,
             value: None,
             points: vec![(0.0, 0.5), (1.0, 1.0)],
-            visible: true,
         });
-        p.thresholds = Some(Thresholds {
+        p.spec_mut().thresholds = Some(Thresholds {
             mode: ThresholdMode::Absolute,
             steps: vec![
                 ThresholdStep {

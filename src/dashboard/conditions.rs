@@ -1,12 +1,12 @@
 use std::time::Duration;
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Operator {
     Equals,
     NotEquals,
     Matches,
     NotMatches,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Condition {
     Variable {
         name: String,
@@ -16,12 +16,12 @@ pub(crate) enum Condition {
     Data(bool),
     TimeRange(String),
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConditionValue {
     pub(crate) values: Vec<String>,
     pub(crate) all: bool,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Conditions {
     pub(crate) show: bool,
     pub(crate) all: bool,

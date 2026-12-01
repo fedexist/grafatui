@@ -97,7 +97,7 @@ fn bounds_scroll_import_caps_keep_override_ownership_through_skips() {
                 serde_json::json!([]);
         }
         let imported = parse_grafana_dashboard(&json.to_string()).unwrap();
-        let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.layout.items[0]
+        let crate::dashboard::DashboardLayoutItem::AutoGrid(group) = &imported.spec.layout.items[0]
         else {
             panic!()
         };
@@ -106,13 +106,14 @@ fn bounds_scroll_import_caps_keep_override_ownership_through_skips() {
             group
                 .items
                 .iter()
-                .map(|i| (i.index, i.fit_content))
+                .map(|i| (i.id.source_index(), i.fit_content))
                 .collect::<Vec<_>>(),
             [(0, None), (1, Some(true)), (2, Some(false))]
         );
         assert_eq!(
             imported
-                .queries
+                .spec
+                .panels
                 .iter()
                 .map(|p| p.title.as_str())
                 .collect::<Vec<_>>(),
