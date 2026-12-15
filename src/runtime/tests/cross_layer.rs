@@ -560,3 +560,28 @@ fn export_status_stays_visible_in_a_narrow_footer() {
         crate::ui::capture_buffer(&terminal, std::path::Path::new(&path));
     }
 }
+
+#[test]
+fn stat_displays_iec_units() {
+    let mut app = test_app();
+    let mut panel = graph_panel("Service");
+    panel.spec_mut().panel_type = PanelType::Stat;
+    panel.spec_mut().display.unit = Some("bytes".into());
+    panel.spec_mut().display.decimals = Some(1);
+    panel.data.series = vec![SeriesView {
+        query_index: 0,
+        name: "up".into(),
+        display_name: None,
+        value: Some(1536.),
+        points: vec![(1_700_000_000., 1536.)],
+    }];
+    app.panels = vec![panel];
+    app.reindex_panels_for_test();
+    app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
+    assert_eq!(app.panels[0].data.series[0].value, Some(1536.));
+    let text = draw_contract_capture(&app, 80, 24, "units");
+    assert!(
+        text.contains("1.5KiB") && text.contains("Service"),
+        "{text}"
+    );
+}

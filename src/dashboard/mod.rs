@@ -458,7 +458,7 @@ mod tests {
                 text: "zero".to_string(),
             }],
         };
-        assert_eq!(display.format_number(1_536.0), "1.5KB");
+        assert_eq!(display.format_number(1_536.0), "1.5KiB");
         assert_eq!(display.format_value(Some(0.0)), "zero");
         assert_eq!(display.format_value(None), "n/a");
 
