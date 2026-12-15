@@ -8,7 +8,11 @@
 
 **Grafatui** is a terminal user interface for Prometheus, inspired by Grafana. It lets you inspect time-series dashboards from a fast, keyboard-driven TUI that works well over SSH and in minimal environments.
 
-[![asciicast](https://asciinema.org/a/vMRNEjG0FEDKGP31.svg)](https://asciinema.org/a/vMRNEjG0FEDKGP31)
+<a href="https://terminaltrove.com/grafatui/"><img src="https://cdn.terminaltrove.com/media/badges/tool_of_the_week/svg/terminal_trove_tool_of_the_week_gold_on_black_bg.svg" alt="Terminal Trove Tool of the Week" width="204"></a>
+
+[![Navigating the Prometheus dashboard and expanding panels in Grafatui](.github/assets/demo.gif)](https://asciinema.org/a/vMRNEjG0FEDKGP31)
+
+[Watch the full demo on Asciinema](https://asciinema.org/a/vMRNEjG0FEDKGP31)
 
 ## Quick Start
 
