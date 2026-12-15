@@ -1236,6 +1236,7 @@ impl AppState {
             ..
         } = completion;
         variables.apply_report(variable_report);
+        variables.reconcile_picker(&mut self.data.picker);
 
         let live_views = self
             .data

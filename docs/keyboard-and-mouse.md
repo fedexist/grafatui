@@ -47,8 +47,8 @@ with the dashboard for the current session.
 
 The picker lists dashboard-level query and custom variables. It skips hidden
 variables and values pinned by CLI or configuration. Row and tab variables
-keep their local scope. Reopen the picker to see options fetched while it
-was open.
+keep their local scope. New options appear as queries finish. The picker keeps your
+filter and any checked choices that are still available.
 
 ## Mouse Support
 

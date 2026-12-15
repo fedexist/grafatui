@@ -200,7 +200,7 @@ fn row_test_app_with_queries(base_url: &str) -> AppState {
 
 /// Serves Prometheus API requests from `respond` until the test ends,
 /// recording each request target.
-async fn mock_prometheus(
+pub(super) async fn mock_prometheus(
     respond: fn(&str) -> &'static str,
 ) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
