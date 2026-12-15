@@ -2,13 +2,13 @@ use anyhow::Result;
 
 use super::result::ImportedDashboard;
 use super::{ImportDiagnostic, model};
-use crate::dashboard::{DashboardSpec, PanelSpec, QueryVariable, VariableRefreshPolicy};
+use crate::dashboard::{DashboardSpec, PanelSpec};
 
 pub(super) fn finish(dashboard: model::Dashboard) -> Result<ImportedDashboard> {
     let model::Dashboard {
         title,
         refresh,
-        mut variables,
+        variables,
         layout,
         skipped_panels,
         diagnostics,
@@ -19,17 +19,6 @@ pub(super) fn finish(dashboard: model::Dashboard) -> Result<ImportedDashboard> {
         skipped_panels,
         ..DashboardSpec::default()
     };
-    for variable in &mut variables {
-        if !query_resolves(variable)
-            && let Some(retained) = &mut variable.retained
-        {
-            retained.query = None;
-        }
-    }
-    spec.variables.scopes[0].variables = variables
-        .iter()
-        .filter_map(|v| v.retained.clone())
-        .collect();
     import_variables(&mut spec, variables);
     let mut imported = ImportedDashboard { spec, diagnostics };
     let mut ids = LayoutIds::default();
@@ -39,7 +28,7 @@ pub(super) fn finish(dashboard: model::Dashboard) -> Result<ImportedDashboard> {
 }
 
 fn import_variables(spec: &mut DashboardSpec, variables: Vec<model::Variable>) {
-    for variable in variables {
+    for mut variable in variables {
         let value = variable
             .current
             .as_ref()
@@ -70,23 +59,17 @@ fn import_variables(spec: &mut DashboardSpec, variables: Vec<model::Variable>) {
             }
         }
 
-        if variable.kind.as_deref() == Some("query")
-            && query_resolves(&variable)
-            && !current_is_all(variable.current.as_ref())
-            && let (Some(query), Some(query_path)) = (variable.query, variable.query_path)
+        let query = query_resolves(&variable)
+            .then(|| variable.query_variable())
+            .flatten();
+        if !current_is_all(variable.current.as_ref())
+            && let Some(query) = &query
         {
-            spec.variables.classic.push(QueryVariable {
-                name: variable.name,
-                query,
-                regex: variable.regex.filter(|regex| !regex.trim().is_empty()),
-                query_path,
-                refresh: match variable.refresh {
-                    Some(model::VariableRefresh::OnTimeRangeChange) => {
-                        VariableRefreshPolicy::OnTimeRangeChange
-                    }
-                    _ => VariableRefreshPolicy::OnLoad,
-                },
-            });
+            spec.variables.classic.push(query.clone());
+        }
+        if let Some(mut declaration) = variable.retained.take() {
+            declaration.query = query;
+            spec.variables.scopes[0].variables.push(declaration);
         }
     }
 }

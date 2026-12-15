@@ -21,6 +21,7 @@
 use super::panel_scroll;
 use super::{AnnotationRenderCache, Command, Effects, InputAction, InputContext, InputHit};
 use crate::app::panel_scroll::BodyScrollAction;
+use crate::app::variables::PickerAction;
 use crate::app::{AppCommand, AppMode, AppState, DashboardView, SearchAcceptance};
 use anyhow::Result;
 use crossterm::event::{
@@ -140,6 +141,7 @@ pub(crate) fn translate(event: Event, context: &InputContext) -> (Command, Effec
     };
     let command = match event {
         Event::Key(key) => translate_key(key, context, &mut effects),
+        Event::Mouse(_) if context.mode == AppMode::Variables => Command::Noop,
         Event::Mouse(mouse) => translate_mouse(mouse, context, &mut effects),
         Event::Resize(width, height) => Command::Resize(Rect::new(0, 0, width, height)),
         _ => Command::Noop,
@@ -152,6 +154,23 @@ fn translate_key(key: KeyEvent, context: &InputContext, effects: &mut Effects) -
     if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
         effects.quit = true;
         return Command::Noop;
+    }
+    if context.mode == AppMode::Variables {
+        let action = match key.code {
+            KeyCode::Esc => PickerAction::Cancel,
+            KeyCode::Enter => PickerAction::Apply,
+            KeyCode::Up => PickerAction::Move(-1),
+            KeyCode::Down => PickerAction::Move(1),
+            KeyCode::Left => PickerAction::Switch(-1),
+            KeyCode::Right => PickerAction::Switch(1),
+            KeyCode::Char(' ') => PickerAction::Toggle,
+            KeyCode::Backspace => PickerAction::Backspace,
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                PickerAction::Filter(c)
+            }
+            _ => return Command::Noop,
+        };
+        return Command::App(AppCommand::Picker(action));
     }
     if key.code == KeyCode::Char('e') && key.modifiers.contains(KeyModifiers::CONTROL) {
         effects.toggle_recording = true;
@@ -188,6 +207,7 @@ fn translate_key(key: KeyEvent, context: &InputContext, effects: &mut Effects) -
         }
     }
     match context.mode {
+        AppMode::Variables => Command::Noop,
         AppMode::Search => translate_search_key(key, context.viewport),
         AppMode::Inspect => translate_inspect_key(key, effects),
         AppMode::Fullscreen => translate_fullscreen_key(key, effects),
@@ -311,6 +331,7 @@ fn translate_normal_key(key: KeyEvent, context: &InputContext, effects: &mut Eff
         KeyCode::Home => Command::App(AppCommand::SetDocumentScroll(0)),
         KeyCode::End => Command::App(AppCommand::SetDocumentScroll(usize::MAX)),
         KeyCode::Char('?') => Command::App(AppCommand::ToggleDebugBar),
+        KeyCode::Char('V') => Command::App(AppCommand::Picker(PickerAction::Open)),
         KeyCode::Char('/') => Command::Sequence(vec![
             Command::App(AppCommand::SetMode(AppMode::Search)),
             Command::App(AppCommand::SearchOpen),
@@ -599,8 +620,17 @@ pub(crate) async fn handle_event_with_cache(
     };
     let context = context_from_view(&app.view(), viewport, mouse);
     let (command, mut effects) = translate(event, &context);
+    let applying = matches!(
+        command,
+        Command::App(AppCommand::Picker(PickerAction::Apply))
+    );
     if let Some(indices) = Box::pin(apply_command(command, app, cache)).await? {
         effects.activate = Some(indices);
+    }
+    // Only a committed selection closes the picker on Enter. An empty
+    // filter result or a stale option must not supersede a running refresh.
+    if applying && app.view().mode == AppMode::Normal {
+        effects.refresh = true;
     }
     Ok(effects.action())
 }

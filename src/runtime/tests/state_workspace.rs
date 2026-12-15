@@ -604,6 +604,7 @@ async fn workspace_refresh_maps_live_selection_to_repeated_panel_identity() {
             app.panels = vec![panel];
             app.reindex_panels_for_test();
             let node = VariableDeclaration {
+                picker: None,
                 name: "node".into(),
                 all: false,
                 all_value: None,

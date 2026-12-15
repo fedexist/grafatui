@@ -24,7 +24,7 @@ use crate::app::navigation::{NavigationCommand, NavigationState, ViewOptions};
 use crate::app::query::DEFAULT_SCRAPE_INTERVAL;
 use crate::app::query::{QueryIntervals, StepPolicy};
 use crate::app::time::TimeState;
-use crate::app::variables::{VariableRuntime, VariableUpdate};
+use crate::app::variables::{Picker, PickerAction, VariableRuntime, VariableUpdate};
 use crate::dashboard::panel::PanelType;
 use crate::dashboard::{
     DashboardItemId, DashboardModel, DashboardSpec, PanelId, TabGroupId, VariableDeclarations,
@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 pub(crate) enum AppMode {
     Normal,
     Search,
+    Variables,
     Fullscreen,
     Inspect,
     FullscreenInspect,
@@ -83,6 +84,7 @@ pub(crate) enum AppCommand {
     SearchEdit(char),
     SearchBackspace,
     SearchOpen,
+    Picker(PickerAction),
     ToggleAutogrid,
     ToggleDebugBar,
 }
@@ -210,6 +212,7 @@ pub(crate) struct DashboardView<'a> {
     pub(crate) theme: &'a Theme,
     pub(crate) mode: AppMode,
     pub(crate) search: &'a SearchState,
+    pub(crate) picker: &'a Picker,
     pub(crate) time: &'a TimeState,
     pub(crate) navigation: &'a NavigationState,
     pub(crate) view_options: &'a ViewOptions,
@@ -283,6 +286,7 @@ pub(crate) struct AppStateData {
     pub(crate) mode: AppMode,
     /// Search query and selected result position.
     pub(crate) search: SearchState,
+    picker: Picker,
     /// Whether the visible document changed since derived projections were reconciled.
     pub(crate) document_changed: bool,
     /// Time window, panning, and inspection cursor.
@@ -391,6 +395,7 @@ impl AppState {
                 theme,
                 mode: AppMode::Normal,
                 search: SearchState::default(),
+                picker: Picker::default(),
                 document_changed: false,
                 time: TimeState::new(range, chrono::Utc::now().timestamp()),
                 navigation: NavigationState::new(selected_item),
@@ -467,6 +472,7 @@ impl AppState {
             theme: &self.data.theme,
             mode: self.data.mode,
             search: &self.data.search,
+            picker: &self.data.picker,
             time: &self.data.time,
             navigation: &self.data.navigation,
             view_options: &self.data.view_options,
@@ -515,6 +521,27 @@ impl AppState {
             }
             AppCommand::SetDocumentScroll(offset) => {
                 self.data.document_scroll = offset;
+                AppDelta::None
+            }
+            AppCommand::Picker(action) => {
+                let data = &mut self.data;
+                match action {
+                    PickerAction::Open => {
+                        data.picker = data.variables.open_picker();
+                        data.mode = AppMode::Variables;
+                    }
+                    PickerAction::Cancel => {
+                        data.picker = Picker::default();
+                        data.mode = AppMode::Normal;
+                    }
+                    PickerAction::Apply => {
+                        if data.variables.apply_picker(&data.picker) {
+                            data.picker = Picker::default();
+                            data.mode = AppMode::Normal;
+                        }
+                    }
+                    edit => data.picker.edit(edit),
+                }
                 AppDelta::None
             }
             AppCommand::SearchCancel => {

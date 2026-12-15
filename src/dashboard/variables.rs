@@ -48,11 +48,19 @@ pub(crate) struct SavedSelection {
     pub(crate) options: Vec<VariableOption>,
 }
 
+/// Selection controls available for a dashboard variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PickerOptions {
+    pub(crate) multi: bool,
+    pub(crate) include_all: bool,
+}
+
 /// One declared variable: immutable semantics plus its saved defaults.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct VariableDeclaration {
     pub(crate) name: String,
-    /// Whether the variable offers Grafana's "All" option.
+    pub(crate) picker: Option<PickerOptions>,
+    /// Whether the saved selection is "All".
     pub(crate) all: bool,
     /// Custom value substituted when "All" is selected.
     pub(crate) all_value: Option<String>,

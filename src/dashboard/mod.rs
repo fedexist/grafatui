@@ -26,8 +26,8 @@ pub(crate) use layout::{
 };
 pub(crate) use units::{LOGICAL_CELL_HEIGHT_PX, LOGICAL_CELL_WIDTH_PX};
 pub(crate) use variables::{
-    QueryVariable, SavedSelection, VariableDeclaration, VariableDeclarations, VariableOption,
-    VariableRefreshPolicy, VariableScope, VariableScopeId,
+    PickerOptions, QueryVariable, SavedSelection, VariableDeclaration, VariableDeclarations,
+    VariableOption, VariableRefreshPolicy, VariableScope, VariableScopeId,
 };
 
 /// Stable identity of one materialized panel inside a dashboard.

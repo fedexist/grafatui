@@ -6,6 +6,7 @@ fn local_declaration(
     query: Option<crate::dashboard::QueryVariable>,
 ) -> VariableDeclaration {
     VariableDeclaration {
+        picker: None,
         name: name.into(),
         all: false,
         all_value: Some(".*".into()),
@@ -103,6 +104,7 @@ async fn initial_dynamic_refresh_selects_first_resolved_instance() {
 #[test]
 fn titles_use_root_overrides_without_overriding_local_labels() {
     let node = VariableDeclaration {
+        picker: None,
         name: "node".into(),
         all: false,
         all_value: Some(".*".into()),
@@ -124,6 +126,7 @@ fn titles_use_root_overrides_without_overriding_local_labels() {
         },
     };
     let root_env = VariableDeclaration {
+        picker: None,
         name: "env".into(),
         all: false,
         all_value: Some(".*".into()),
@@ -160,6 +163,7 @@ fn titles_use_root_overrides_without_overriding_local_labels() {
     // root pin never rewrites it.
     let mut scoped = root.clone();
     let local_env = VariableDeclaration {
+        picker: None,
         name: "env".into(),
         all: false,
         all_value: Some(".*".into()),

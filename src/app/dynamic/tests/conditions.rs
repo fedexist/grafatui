@@ -6,6 +6,7 @@ fn conditions_repeat_binding_overrides_section_and_dashboard_values() {
     let mut app = repeated_app(&["a", "b"]);
     let mut declarations = app.layout.variable_declarations().clone();
     let local = VariableDeclaration {
+        picker: None,
         name: "node".into(),
         all: false,
         all_value: Some(".*".into()),
@@ -27,6 +28,7 @@ fn conditions_repeat_binding_overrides_section_and_dashboard_values() {
         },
     };
     let row_region = VariableDeclaration {
+        picker: None,
         name: "region".into(),
         all: false,
         all_value: Some(".*".into()),
@@ -39,6 +41,7 @@ fn conditions_repeat_binding_overrides_section_and_dashboard_values() {
         },
     };
     let west_region = VariableDeclaration {
+        picker: None,
         name: "region".into(),
         all: false,
         all_value: Some(".*".into()),

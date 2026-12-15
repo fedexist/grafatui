@@ -1,3 +1,4 @@
+use crate::dashboard::{QueryVariable, VariableOption, VariableRefreshPolicy};
 use serde_json::Value;
 
 use super::ImportDiagnostic;
@@ -191,4 +192,59 @@ pub(super) struct AutoGridItem {
     pub(super) behavior: crate::dashboard::AutoGridBehavior,
     pub(super) panel: Panel,
     pub(super) fit_content: Option<bool>,
+}
+
+pub(super) fn custom_options(query: &str) -> Vec<VariableOption> {
+    let mut pieces = Vec::new();
+    let mut part = String::new();
+    let mut escaped = false;
+    for ch in query.chars() {
+        if escaped {
+            part.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == ',' {
+            pieces.push(std::mem::take(&mut part));
+        } else {
+            part.push(ch);
+        }
+    }
+    if escaped {
+        part.push('\\');
+    }
+    pieces.push(part);
+    pieces
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| {
+            let (text, value) = p
+                .split_once(" : ")
+                .map(|(t, v)| (t.trim(), v.trim()))
+                .unwrap_or((p.trim(), p.trim()));
+            VariableOption {
+                value: value.to_string(),
+                text: text.to_string(),
+            }
+        })
+        .collect()
+}
+
+impl Variable {
+    pub(super) fn query_variable(&self) -> Option<QueryVariable> {
+        if self.kind.as_deref() != Some("query") {
+            return None;
+        }
+        Some(QueryVariable {
+            name: self.name.clone(),
+            query: self.query.clone()?,
+            query_path: self.query_path.clone()?,
+            regex: self.regex.clone().filter(|s| !s.trim().is_empty()),
+            refresh: if self.refresh == Some(VariableRefresh::OnTimeRangeChange) {
+                VariableRefreshPolicy::OnTimeRangeChange
+            } else {
+                VariableRefreshPolicy::OnLoad
+            },
+        })
+    }
 }

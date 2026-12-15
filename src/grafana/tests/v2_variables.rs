@@ -302,3 +302,20 @@ fn v2_custom_variable_all_selection_matches_classic_all_value_behavior() {
         classic.spec.initial_values.get("region")
     );
 }
+
+#[test]
+fn classic_and_v2_picker_options_preserve_labels_and_multi_selection() {
+    let custom = serde_json::json!({"name":"host","type":"custom","multi":true,"includeAll":true,"query":"Alpha : a,Beta : b","current":{"value":["a","b"],"text":["Alpha","Beta"]}});
+    let classic = serde_json::json!({"title":"Test","templating":{"list":[custom]},"panels":[]});
+    let mut v2 = valid_v2_resource();
+    v2["spec"]["variables"] = serde_json::json!([{"kind":"CustomVariable","spec":custom}]);
+    for input in [classic, v2] {
+        let dashboard = parse_grafana_dashboard(&input.to_string()).unwrap();
+        let host = &dashboard.spec.variables.scopes[0].variables[0];
+        let picker = host.picker.unwrap();
+        assert!(picker.multi && picker.include_all);
+        assert_eq!(host.saved.values, ["a", "b"]);
+        assert_eq!(host.saved.options[1].text, "Beta");
+        assert_eq!(host.saved.options[1].value, "b");
+    }
+}

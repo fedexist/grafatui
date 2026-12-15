@@ -93,7 +93,7 @@ pub(super) fn retain(
         let query = query.as_str().ok_or_else(|| {
             anyhow!("invalid Grafana V2 variable at {path}.query: expected a string")
         })?;
-        options = custom_options(query);
+        options = super::super::model::custom_options(query);
     }
     let all_value = spec
         .get("allValue")
@@ -103,7 +103,21 @@ pub(super) fn retain(
             })
         })
         .transpose()?;
+    let picker = (matches!(kind, "CustomVariable" | "QueryVariable")
+        && !matches!(
+            spec.get("hide").and_then(Value::as_str),
+            Some("hideVariable" | "hideVariableAndLabel")
+        ))
+    .then(|| crate::dashboard::PickerOptions {
+        multi: spec.get("multi").and_then(Value::as_bool).unwrap_or(false),
+        include_all: spec
+            .get("includeAll")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || all,
+    });
     Ok(VariableDeclaration {
+        picker,
         name,
         all,
         all_value,
@@ -122,39 +136,4 @@ pub(super) fn retain(
             options,
         },
     })
-}
-fn custom_options(query: &str) -> Vec<VariableOption> {
-    let mut pieces = Vec::new();
-    let mut part = String::new();
-    let mut escaped = false;
-    for ch in query.chars() {
-        if escaped {
-            part.push(ch);
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else if ch == ',' {
-            pieces.push(std::mem::take(&mut part));
-        } else {
-            part.push(ch);
-        }
-    }
-    if escaped {
-        part.push('\\');
-    }
-    pieces.push(part);
-    pieces
-        .into_iter()
-        .filter(|p| !p.trim().is_empty())
-        .map(|p| {
-            let (text, value) = p
-                .split_once(" : ")
-                .map(|(t, v)| (t.trim(), v.trim()))
-                .unwrap_or((p.trim(), p.trim()));
-            VariableOption {
-                value: value.to_string(),
-                text: text.to_string(),
-            }
-        })
-        .collect()
 }

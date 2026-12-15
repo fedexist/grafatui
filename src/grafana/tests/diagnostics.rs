@@ -257,7 +257,7 @@ fn v2_diagnostics_variable_analysis_uses_v2_expression_paths() {
             "query": {
                 "kind": "DataQuery",
                 "group": "prometheus",
-                "spec": {"expr": "up{job=~\"${job:regex}\", cluster=\"$cluster\"}"}
+                "spec": {"expr": "up{job=~\"${job:json}\", cluster=\"$cluster\"}"}
             }
         }
     }]);
@@ -431,7 +431,7 @@ fn test_variable_diagnostics_report_modifiers_and_unresolved_variables() {
                 "title": "CPU",
                 "targets": [
                     { "expr": "up{job=\"$job\", instance=\"${instance}\"}" },
-                    { "expr": "up{job=~\"${job:regex}\", cluster=\"$cluster\", interval=\"$__interval\", range=\"$__range_s\"}" }
+                    { "expr": "up{job=~\"${job:json}\", cluster=\"$cluster\", interval=\"$__interval\", range=\"$__range_s\"}" }
                 ]
             }
         ]
@@ -447,7 +447,7 @@ fn test_variable_diagnostics_report_modifiers_and_unresolved_variables() {
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "unsupported_variable_modifier"
             && diagnostic.path == "panels[0].targets[1].expr"
-            && diagnostic.message.contains("${job:regex}")
+            && diagnostic.message.contains("${job:json}")
     }));
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "unresolved_variable"

@@ -256,23 +256,7 @@ fn normalize_variables(
             }
         };
         if let Some(mut variable) = variable {
-            let query = variable
-                .query
-                .as_ref()
-                .zip(variable.query_path.as_ref())
-                .filter(|_| variable.kind.as_deref() == Some("query"))
-                .map(|(query, path)| crate::dashboard::QueryVariable {
-                    name: variable.name.clone(),
-                    query: query.clone(),
-                    regex: variable.regex.clone(),
-                    query_path: path.clone(),
-                    refresh: match variable.refresh {
-                        Some(model::VariableRefresh::OnTimeRangeChange) => {
-                            crate::dashboard::VariableRefreshPolicy::OnTimeRangeChange
-                        }
-                        _ => crate::dashboard::VariableRefreshPolicy::OnLoad,
-                    },
-                });
+            let query = variable.query_variable();
             variable.retained = Some(variables::retain(
                 spec,
                 kind,

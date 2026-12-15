@@ -1,0 +1,8 @@
+{
+  "title": "Hosts",
+  "templating": {"list": [{
+    "name": "host", "type": "custom", "query": "alpha,beta",
+    "current": {"value": "alpha", "text": "alpha"}
+  }]},
+  "panels": [{"type":"stat","title":"Service","targets":[{"expr":"up{host=\"$host\"}"}]}]
+}

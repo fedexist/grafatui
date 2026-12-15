@@ -101,16 +101,14 @@ fn collect_variable_diagnostics(
             let inner = &expr[inner_start..end];
             let token = &expr[start..token_end];
             let (name, modifier) = inner.split_once(':').unwrap_or((inner, ""));
-            if !modifier.is_empty() {
+            if !matches!(modifier, "" | "regex" | "csv" | "pipe") {
                 push_variable_diagnostic(
                     diagnostics,
                     seen,
                     ImportDiagnostic::new(
                         "unsupported_variable_modifier",
                         path,
-                        format!(
-                            "unsupported Grafana variable modifier `{token}`; Grafatui expands only unmodified variables"
-                        ),
+                        format!("unsupported Grafana variable modifier `{token}`"),
                     ),
                 );
             }
