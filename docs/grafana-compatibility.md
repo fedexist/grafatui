@@ -343,7 +343,7 @@ display-name templates. Field overrides remain unsupported.
 |---|---|---|
 | `fieldConfig` | 🔶 Partial | Parsed for supported defaults/custom fields below |
 | `fieldConfig.defaults` | 🔶 Partial | Parsed for min/max, thresholds, and selected custom fields |
-| `fieldConfig.defaults.unit` | 🔶 Partial | Common units such as bytes, bits, seconds, milliseconds, percent, percentunit, ops, request rate, and byte rate are formatted; unknown units use compact SI formatting. Both `bps` and `Bps` currently display bytes per second |
+| `fieldConfig.defaults.unit` | 🔶 Partial | Common units such as bytes, bits, seconds, milliseconds, percent, percentunit, ops, request rate, and byte rate are formatted; unknown units use compact SI formatting. Unit IDs distinguish `bps` (bits/s) and `Bps` (bytes/s) |
 | `fieldConfig.defaults.min` | ✅ Supported | Used for Graph y-axis lower bounds, percentage thresholds, and Gauge limits |
 | `fieldConfig.defaults.max` | ✅ Supported | Used for Graph y-axis upper bounds, gauge scaling, and threshold boundaries |
 | `fieldConfig.defaults.decimals` | ✅ Supported | Controls numeric precision in panel values, graph axes, legends, and exports |
@@ -360,6 +360,14 @@ display-name templates. Field overrides remain unsupported.
 | `fieldConfig.defaults.custom.thresholdsStyle` | 🔶 Partial | `mode` is parsed for threshold rendering; glyph style is also controlled by Grafatui's marker setting |
 | `fieldConfig.defaults.custom.scaleDistribution` | ❌ Not Implemented | Always linear |
 | `fieldConfig.overrides` | ❌ Not Implemented | |
+
+### Data and duration units
+
+`bytes`, `bits`, `binBps` and `binbps` use binary prefixes (1024).
+`decbytes`, `decbits`, `Bps` and `bps` use decimal prefixes (1000).
+Pre-scaled byte units from `kbytes` to `tbytes` and their decimal counterparts
+start at the specified scale. For example, 2 with `mbytes` means 2 MiB.
+Subsecond units include `ms`, `µs`, `us` and `ns`.
 
 ### Display names
 
@@ -496,7 +504,7 @@ category, especially when Classic and V2 share the same behavior.
 
 ## Next compatibility candidates
 
-- **Unit formatting** — Distinguish bit and byte rates, support more unit families, and preserve the scale of pre-scaled values.
+- **Unit formatting** — Extend pre-scaled data rates and duration formatting.
 - **Numeric range mappings** — Extend exact numeric labels to intervals with defined boundary and precedence rules.
 
 ---
