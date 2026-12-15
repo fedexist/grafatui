@@ -4,7 +4,7 @@ This document provides a comprehensive feature-parity table between the
 [Grafana dashboard JSON models](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/view-dashboard-json-model/)
 and what Grafatui currently supports.
 
-> **Snapshot**: Grafatui v0.1.13. The roadmap prioritizes Grafana parity first,
+> **Snapshot**: Grafatui v0.1.19. The roadmap prioritizes Grafana parity first,
 > then user-visible product value. See the [roadmap](https://github.com/fedexist/grafatui/blob/main/ROADMAP.md) for milestone
 > slices built from this compatibility ladder.
 
@@ -84,7 +84,7 @@ rows. Panels use the widest fitting column count, capped by `maxColumnCount`
 and item count, with at least one column. Remainder cells go to earlier columns.
 These are terminal adaptations; panel dimensions do not scale with font size.
 
-Run [the static example](../examples/dashboards/grafana_v2_autogrid.json) with:
+Run [the static example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid.json) with:
 
 ```sh
 grafatui --grafana-json examples/dashboards/grafana_v2_autogrid.json \
@@ -98,7 +98,7 @@ heights can overflow and scroll. Scrolling and preceding siblings do not change
 the allocation; following siblings begin after the filled grid's full extent.
 Empty grids consume no height. This setting does not enter single-panel fullscreen.
 
-Run [the fill-screen example](../examples/dashboards/grafana_v2_autogrid_fill_screen.json)
+Run [the fill-screen example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_fill_screen.json)
 with the same command, substituting its filename.
 
 Table fitting counts only visible series, preserving existing ordering, value
@@ -119,13 +119,13 @@ rows while keeping the clipped panel title and table header visible. Refreshes
 reconcile focus and scroll after table data grows or shrinks. SVG/PNG and
 recordings use the same row window and logical 18-pixel spacing.
 
-Run [the content-fit example](../examples/dashboards/grafana_v2_autogrid_content_fit.json)
+Run [the content-fit example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_content_fit.json)
 with the same command, substituting its filename.
 
 Maximum heights bound fitting panels, including after row matching and fill
 stretch a track. The minimum wins when it exceeds the maximum. Ordinary panels
 keep their baseline sizing. To use a short cap below the standard row height,
-set `minHeightMode: none`, as in [the bounded example](../examples/dashboards/grafana_v2_autogrid_bounded.json).
+set `minHeightMode: none`, as in [the bounded example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_bounded.json).
 
 Capped fitting tables have independent body offsets. `Ctrl+Up`/`Ctrl+Down`
 scroll one row, `Ctrl+PgUp`/`Ctrl+PgDn` page, and `Ctrl+Home`/`Ctrl+End` reach
@@ -156,7 +156,7 @@ interval count before applying its unit. Hidden data-dependent instances continu
 refreshing while their containing row/tab is active. Variable/time-hidden items
 without a data predicate skip queries. Hidden items reserve no grid cells.
 
-Run [the dynamic example](../examples/dashboards/grafana_v2_autogrid_dynamic.json)
+Run [the dynamic example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_dynamic.json)
 against Prometheus to repeat `up` tables for the selected instances. Zooming beyond
 one hour hides those tables through the range condition. Repeated rows/tabs and
 their conditional settings, library panels and transformations remain separate
@@ -335,23 +335,22 @@ V2 dashboard outside this grid, rows, tabs, and AutoGrid subset.
 
 ## Field Configuration (`fieldConfig`)
 
-`fieldConfig` is partially implemented. Thresholds, explicit min/max bounds,
-selected display formatting fields, threshold style, and per-panel autogrid
-settings are parsed; exact numeric-to-text value mappings are supported, while
-display names and field overrides remain major gaps.
+Classic and V2 dashboards share support for thresholds, min/max bounds,
+selected formatting and graph settings, exact numeric value mappings, and
+display-name templates. Field overrides remain unsupported.
 
 | JSON Field | Status | Notes |
 |---|---|---|
 | `fieldConfig` | 🔶 Partial | Parsed for supported defaults/custom fields below |
 | `fieldConfig.defaults` | 🔶 Partial | Parsed for min/max, thresholds, and selected custom fields |
-| `fieldConfig.defaults.unit` | 🔶 Partial | Common units such as bytes, bits, seconds, milliseconds, percent, percentunit, ops, request rate, and byte rate are formatted; unknown units fall back to Grafatui's compact SI formatter |
+| `fieldConfig.defaults.unit` | 🔶 Partial | Common units such as bytes, bits, seconds, milliseconds, percent, percentunit, ops, request rate, and byte rate are formatted; unknown units use compact SI formatting. Both `bps` and `Bps` currently display bytes per second |
 | `fieldConfig.defaults.min` | ✅ Supported | Used for Graph y-axis lower bounds, percentage thresholds, and Gauge limits |
 | `fieldConfig.defaults.max` | ✅ Supported | Used for Graph y-axis upper bounds, gauge scaling, and threshold boundaries |
 | `fieldConfig.defaults.decimals` | ✅ Supported | Controls numeric precision in panel values, graph axes, legends, and exports |
 | `fieldConfig.defaults.color` | ❌ Not Implemented | Uses theme palette instead |
 | `fieldConfig.defaults.mappings` | 🔶 Partial | Exact numeric `value` mappings render mapped text in Stat, Gauge, BarGauge, Table, graph legends, and exports; range, regex, special-value, and mapping-color behavior is not implemented, and unsupported mapping kinds produce import diagnostics |
 | `fieldConfig.defaults.noValue` | 🔶 Partial | Used for null Stat/Gauge/Table values and exports; empty panels still show Grafatui's `No data` state |
-| `fieldConfig.defaults.displayName` | ❌ Not Implemented | |
+| `fieldConfig.defaults.displayName` | 🔶 Partial | Literal text and selected [display-name expressions](#display-names) change labels in the TUI and exports without changing series identity |
 | `fieldConfig.defaults.custom` | 🔶 Partial | Used for graph draw style, fill/points, axis placement, stacking metadata, threshold style, and axis grid visibility |
 | `fieldConfig.defaults.custom.lineWidth` | ❌ Not Implemented | TUI limitation |
 | `fieldConfig.defaults.custom.fillOpacity` | 🔶 Partial | Nonzero values enable terminal/SVG area fill; exact browser opacity is approximated |
@@ -361,6 +360,24 @@ display names and field overrides remain major gaps.
 | `fieldConfig.defaults.custom.thresholdsStyle` | 🔶 Partial | `mode` is parsed for threshold rendering; glyph style is also controlled by Grafatui's marker setting |
 | `fieldConfig.defaults.custom.scaleDistribution` | ❌ Not Implemented | Always linear |
 | `fieldConfig.overrides` | ❌ Not Implemented | |
+
+### Display names
+
+For a series with the label `instance="node-1"`, the template
+`CPU ${__field.labels.instance}` displays `CPU node-1`.
+
+| Expression | Result |
+|---|---|
+| `${__field.displayName}` | Original legend, including any `legendFormat` formatting |
+| `${__field.name}` | `Value` for Prometheus series |
+| `${__field.labels}` | Comma-separated `key="value"` pairs sorted by key |
+| `${__field.labels.__values}` | Comma-separated label values in the same key order |
+| `${__field.labels.instance}` | Value of the named label. Replace `instance` with the desired label key. |
+
+A missing label contributes an empty string. If the entire result is empty,
+Grafatui uses the original legend. An unsupported or unclosed expression
+produces an import diagnostic with the field path and discards the whole
+template.
 
 ### Thresholds
 
@@ -451,35 +468,36 @@ compatibility with Grafana annotation queries, APIs, `annotations`, or
 
 ## Summary Statistics
 
+Counts cover rows in the tables above. A feature can appear in more than one
+category, especially when Classic and V2 share the same behavior.
+
 | Category | Supported | Partial | Not Implemented | Not Applicable |
 |---|---|---|---|---|
-| Dashboard Properties | 1 | 0 | 10 | 4 |
+| Dashboard Schema Models | 1 | 2 | 1 | 0 |
+| V2 Resource Subset | 13 | 3 | 3 | 1 |
+| Dashboard-Level Properties | 2 | 0 | 9 | 4 |
 | Panel Types | 8 | 0 | 14 | 5 |
-| Panel Common Fields | 11 | 0 | 5 | 2 |
-| Targets / Queries | 4 | 0 | 7 | 1 |
-| PromQL Variables | 7 | 0 | 0 | 0 |
-| Templating | 6 | 6 | 6 | 0 |
+| Graph & Timeseries Parity | 2 | 5 | 0 | 0 |
+| Panel Common Fields | 11 | 0 | 6 | 2 |
+| Targets | 6 | 0 | 5 | 1 |
+| PromQL Special Variables | 7 | 0 | 0 | 0 |
+| Templating | 7 | 5 | 6 | 0 |
 | Variable Substitution | 3 | 0 | 5 | 0 |
-| Field Config | 4 | 7 | 9 | 2 |
+| Field Configuration | 4 | 9 | 5 | 1 |
 | Thresholds | 5 | 0 | 0 | 0 |
-| Panel Options | 0 | 0 | 14 | 0 |
+| Panel Options | 0 | 4 | 10 | 0 |
 | Annotations | 0 | 0 | 2 | 0 |
-| Data Links / Transforms | 0 | 0 | 2 | 1 |
+| Data Links & Transformations | 0 | 0 | 2 | 1 |
 | Alert Rules | 0 | 0 | 3 | 0 |
-| Datasources | 3 | 0 | 5 | 0 |
-| **Total** | **52** | **13** | **82** | **15** |
+| Datasource Configuration | 3 | 0 | 5 | 0 |
+| **Total** | 72 | 28 | 76 | 15 |
 
 ---
 
-## Most Requested Missing Features
+## Next compatibility candidates
 
-Based on user feedback, the following missing features are most commonly expected:
-
-1. **Broader unit formatting** (`fieldConfig.defaults.unit`) — Extend the current common-unit subset to more Grafana unit families
-2. **Broader reduce options** (`options.reduceOptions`) — Add field filters, all-values mode, and multiple calculations beyond the supported single-calculation subset
-3. **Broader value mappings** (`fieldConfig.defaults.mappings`) — Add range and useful special-value mappings beyond exact numeric labels
-4. **Import diagnostics** — Warn clearly about skipped panel types and ignored high-impact fields
-5. **Additional panel types** — `text`, `piechart`, `histogram`, `logs`
+- **Unit formatting** — Distinguish bit and byte rates, support more unit families, and preserve the scale of pre-scaled values.
+- **Numeric range mappings** — Extend exact numeric labels to intervals with defined boundary and precedence rules.
 
 ---
 
@@ -505,4 +523,4 @@ Grafatui provides several TUI-native capabilities that don't map directly to Gra
 
 ---
 
-*This document was reviewed against the Grafatui source code on 2026-10-13. If you notice any inaccuracies, please open an issue or PR.*
+*If you notice any inaccuracies, please open an issue or PR.*

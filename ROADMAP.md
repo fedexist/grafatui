@@ -8,7 +8,7 @@ oriented around two priorities:
 2. **User-visible product value** - parity work should make real dashboards
    easier to read, debug, and share.
 
-> **Current release**: 0.1.18 · **Status**: Active development, pre-1.0
+> **Current release**: 0.1.19 · **Status**: Active development, pre-1.0
 
 **Legend**:
 - 🟢 Low complexity · 🟡 Medium complexity · 🔴 High complexity
@@ -52,6 +52,7 @@ These features are shipped and available today:
 | Field config | **Threshold marker styles** | Dashed line, dot, braille, block, quadrant, sextant, octant, and related modes |
 | Field config | **Field min/max bounds** | `fieldConfig.defaults.min` / `max` for graph y-axis bounds, gauge scaling, and percentage thresholds |
 | Field config | **Display formatting subset** | Common `unit` values, `decimals`, and `noValue` for supported panel values, axes, legends, and exports |
+| Field config | **Display names** | Classic and V2 dashboards can use literal text and supported `__field` expressions for series labels in the TUI and exports |
 | Field config | **Exact numeric value mappings** | Imported Classic/V2 values render mapped text in supported panels and exports; other mapping kinds produce diagnostics |
 | Export | **SVG/PNG snapshots** | Export the visible dashboard to SVG, PNG, or both |
 | Export | **Recording frame bundles** | Changed-frame recordings with manifest metadata and frame caps |
@@ -122,7 +123,7 @@ reviewable slice that preserves current defaults and can ship independently.
 | **0.1.16** ✅ | Variable correctness | Released: Grafana refresh settings and dependent variables behave predictably |
 | **0.1.17** ✅ | Value mappings | Released: exact numeric mappings render consistently across supported panels |
 | **0.1.18** ✅ | Multiple dashboards and summary accuracy | Released: multiple input files, concurrent top-level tabs, Gauge null-value correction, and single-calculation `reduceOptions` |
-| **0.1.19** 🔜 Proposed | Dashboard readability | Candidate slices: display names, more common units, and numeric range mappings; scope remains adjustable |
+| **0.1.19** ✅ | Dashboard readability | Released display-name templates for Classic and V2 dashboards in the TUI and exports |
 
 ### 0.1.15 - Secure Connectivity (released)
 
@@ -178,19 +179,23 @@ unsupported-kind diagnostics.
   and BarGauge panels. Explicit target query modes still win; unsupported
   settings retain defaults and produce diagnostics.
 
-### 0.1.19 - Dashboard Readability (proposed)
+### 0.1.19 - Dashboard Readability (released)
 
-These are candidates, not a promise to ship every item. Design and review each
-as its own PR; defer a slice if its Grafana semantics or regression evidence are
-not ready.
+Classic and V2 dashboards can set `fieldConfig.defaults.displayName` to literal
+text or a template such as `CPU ${__field.labels.instance}`. The resulting
+label appears in the TUI and exports without changing series identity.
+Unsupported expressions produce an import diagnostic and preserve the original
+legend. See the [supported expressions](docs/grafana-compatibility.md#display-names).
 
-1. **Display names:** import a useful documented subset of
-   `fieldConfig.defaults.displayName` for series labels without changing query
-   identity. Define supported expressions and fallback behavior before coding.
-2. **Broader unit formatting:** add common duration and data-rate units selected
-   from real dashboard fixtures. Preserve the existing compact fallback for
-   unknown units and keep formatting consistent across TUI and exports.
-3. **Numeric range value mappings:** extend the exact-value mapping path to
+### Next candidates for 0.1.x
+
+Review and ship each feature independently.
+
+1. **Broader unit formatting:** distinguish bit and byte rates and binary and
+   decimal units. Cover pre-scaled values such as `mbytes` in the
+   [V2 example](examples/dashboards/grafana_v2_compatibility.json). Preserve
+   the compact fallback for unknown units across the TUI and exports.
+2. **Numeric range value mappings:** extend the exact-value mapping path to
    numeric ranges and mapped text. Define overlap, boundary, and precedence
    rules before implementation; regex, special-value, and mapping-color modes
    remain separate work.
@@ -245,7 +250,7 @@ This is the main backlog, ordered by Grafana parity domain.
 | **Additional no-value coverage** | `fieldConfig.defaults.noValue` | Audit remaining gaps after the 0.1.18 Gauge null-value fix | 🟢 | 📋 |
 | **Value mappings** | `fieldConfig.defaults.mappings` | Exact numeric values render mapped text; numeric ranges are proposed next | 🟡 | 🔶 Partial |
 | **Numeric range mappings** | `fieldConfig.defaults.mappings` with `type: range` | Adds mapped text for bounded numeric intervals | 🟡 | 🔜 Proposed |
-| **Display names** | `fieldConfig.defaults.displayName` | Series and table labels better match Grafana naming | 🟡 | 🔜 Proposed |
+| **Display names** | `fieldConfig.defaults.displayName` | Literal text and selected `__field` expressions are supported | 🟡 | 🔶 Partial |
 | **Color mode subset** | `fieldConfig.defaults.color` | Honors configured color intent where terminal rendering permits | 🟡 | 📋 |
 | **Field overrides subset** | `fieldConfig.overrides` | Per-series units/names/colors for common matcher types | 🔴 | 💡 |
 
@@ -253,7 +258,7 @@ This is the main backlog, ordered by Grafana parity domain.
 
 | Feature | Grafana field / behavior | User value | Complexity | Status |
 |---|---|---|---|---|
-| **Reduce options** | `options.reduceOptions.calcs` | Stat/Gauge/BarGauge support one of last, lastNotNull, min, max, mean, or total; other modes warn | 🟡 | 🔶 Partial |
+| **Reduce options** | `options.reduceOptions.calcs` | Stat/Gauge/BarGauge support one of last, lastNotNull, min, max, mean, or sum (Total); other modes warn | 🟡 | 🔶 Partial |
 | **Legend display mode** | `options.legend.displayMode` | Hide/list/table modes map to compact TUI equivalents | 🟡 | 📋 |
 | **Legend placement** | `options.legend.placement` | Bottom/right placement influences terminal layout where useful | 🟡 | 📋 |
 | **Legend calculations** | `options.legend.calcs` | Min/max/avg/current values appear beside series names | 🟡 | 📋 |
@@ -373,7 +378,7 @@ expectations.
 | Item | Why it belongs here | Complexity | Status |
 |---|---|---|---|
 | Reduce options | One supported calculation per summary series is shipped; other modes remain | 🟡 | 🔶 Partial |
-| Display names | Imported labels become clearer without changing queries | 🟡 | 🔜 Proposed |
+| Display names | Imported templates change labels without changing series identity | 🟡 | 🔶 Partial |
 | Legend display modes and placement | Dense dashboards need predictable legend behavior | 🟡 | 📋 |
 | Legend calculations | Adds useful table-like summaries without a new panel type | 🟡 | 📋 |
 | Target interval support | Respects panel-specific query resolution | 🟡 | ✅ |
@@ -434,15 +439,14 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 Recommended order for the next focused development cycle:
 
-1. Choose real Classic/V2 fixtures for the proposed 0.1.19 display-name, unit,
-   and numeric-range-mapping slices; verify each mapping can be represented
-   without changing query semantics or existing defaults.
+1. Choose real Classic/V2 fixtures for unit formatting and numeric range
+   mappings. Verify that formatting leaves raw values and queries unchanged.
 2. Design and review each slice separately, then implement it in its own PR
    with importer, TUI, export, diagnostic, and regression coverage.
 3. Defer any slice whose behavior or verification is not ready; do not hold a
    completed slice hostage to the rest of the bundle.
 4. Update the compatibility matrix with each merged subset, then review the
-   generated release changelog and assets for the eventual 0.1.19 release.
+   generated release changelog and assets for the next release.
 5. Keep auditing fork features individually, reusing code only where it meets
    current quality and compatibility requirements.
 
