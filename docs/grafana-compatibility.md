@@ -336,7 +336,7 @@ V2 dashboard outside this grid, rows, tabs, and AutoGrid subset.
 ## Field Configuration (`fieldConfig`)
 
 Classic and V2 dashboards share support for thresholds, min/max bounds,
-selected formatting and graph settings, exact numeric value mappings, and
+selected formatting and graph settings, numeric value and range mappings, and
 display-name templates. Field overrides remain unsupported.
 
 | JSON Field | Status | Notes |
@@ -348,7 +348,7 @@ display-name templates. Field overrides remain unsupported.
 | `fieldConfig.defaults.max` | ✅ Supported | Used for Graph y-axis upper bounds, gauge scaling, and threshold boundaries |
 | `fieldConfig.defaults.decimals` | ✅ Supported | Controls numeric precision in panel values, graph axes, legends, and exports |
 | `fieldConfig.defaults.color` | ❌ Not Implemented | Uses theme palette instead |
-| `fieldConfig.defaults.mappings` | 🔶 Partial | Exact numeric `value` mappings render mapped text in Stat, Gauge, BarGauge, Table, graph legends, and exports; range, regex, special-value, and mapping-color behavior is not implemented, and unsupported mapping kinds produce import diagnostics |
+| `fieldConfig.defaults.mappings` | 🔶 Partial | Numeric [value and range mappings](grafana-dashboard-import.md#value-mappings) render mapped text in Stat, Gauge, BarGauge, Table, graph legends, and exports; regex, special-value, and mapping-color behavior is not implemented, and unsupported mapping kinds produce import diagnostics |
 | `fieldConfig.defaults.noValue` | 🔶 Partial | Used for null Stat/Gauge/Table values and exports; empty panels still show Grafatui's `No data` state |
 | `fieldConfig.defaults.displayName` | 🔶 Partial | Literal text and selected [display-name expressions](#display-names) change labels in the TUI and exports without changing series identity |
 | `fieldConfig.defaults.custom` | 🔶 Partial | Used for graph draw style, fill/points, axis placement, stacking metadata, threshold style, and axis grid visibility |
@@ -507,7 +507,7 @@ category, especially when Classic and V2 share the same behavior.
 ## Next compatibility candidates
 
 - **Unit formatting** — Extend pre-scaled data rates and duration formatting.
-- **Numeric range mappings** — Extend exact numeric labels to intervals with defined boundary and precedence rules.
+- **Special values** — Extend mappings to null and NaN results.
 
 ---
 
