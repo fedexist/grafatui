@@ -67,6 +67,7 @@ docker-compose down -v
 | `f` | Fullscreen selected panel |
 | `Enter` / `Space` on a row | Toggle the row |
 | `Left` / `Right` on a row | Collapse / expand the row |
+| `V` | Open the [variable picker](keyboard-and-mouse.md#variable-picker) |
 | `v` | Inspect values |
 | `/` | Search visible rows and panels |
 

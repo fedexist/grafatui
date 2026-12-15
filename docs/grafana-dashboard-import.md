@@ -86,8 +86,8 @@ Grafatui reads dashboard variables from `templating.list` and expands `$var` and
 Press `V` to [change variables](keyboard-and-mouse.md#variable-picker) in the
 active dashboard. Use a regex matcher such as `instance=~"$instance"` for a
 multi-select or All variable. Grafatui escapes literal choices for quoted
-PromQL regexes. All uses a configured `allValue` verbatim, otherwise it
-expands the available options and falls back to `.*` if there are none.
+PromQL regexes. If you select All, Grafatui uses `allValue` as written. If you
+omit `allValue`, Grafatui uses the available choices or `.*` if the list is empty.
 
 Use `${instance:regex}` for a regex, `${instance:csv}` for a comma-separated
 list, or `${instance:pipe}` for a pipe-separated list.
