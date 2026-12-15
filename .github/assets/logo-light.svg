@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 61 21" width="610" height="210" role="img" aria-labelledby="name">
+  <title id="name">Grafatui</title>
+  <defs>
+    <linearGradient id="spectrum">
+      <stop stop-color="#d95c09"/>
+      <stop offset=".34" stop-color="#cb2863"/>
+      <stop offset=".64" stop-color="#773fc7"/>
+      <stop offset="1" stop-color="#008394"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2 2.56) scale(.465625)">
+    <path fill="#d95c09" d="M6 1H26V3H29V6H31V10H26V8H24V6H8V8H6V24H8V26H24V24H26V17H31V26H29V29H26V31H6V29H3V26H1V6H3V3H6ZM19 14H31V18H19Z"/>
+    <path fill="#008394" d="M8 10h3v2h2v2h2v3h-2v2h-2v2H8v-3h2v-2h2v-1h-2v-2H8ZM15 20h5v2h-5z"/>
+  </g>
+  <g transform="translate(17.8 5)">
+    <path transform="translate(0 0)" fill="#1f2328" d="M0 0h.93v.89h-.93ZM1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM0 1h.93v.89h-.93ZM4 1h.93v.89h-.93ZM0 2h.93v.89h-.93ZM4 2h.93v.89h-.93ZM0 3h.93v.89h-.93ZM1 3h.93v.89h-.93ZM2 3h.93v.89h-.93ZM3 3h.93v.89h-.93ZM0 4h.93v.89h-.93ZM2 4h.93v.89h-.93ZM0 5h.93v.89h-.93ZM3 5h.93v.89h-.93ZM0 6h.93v.89h-.93ZM4 6h.93v.89h-.93Z"/>
+    <path transform="translate(6 0)" fill="#1f2328" d="M1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM0 1h.93v.89h-.93ZM4 1h.93v.89h-.93ZM0 2h.93v.89h-.93ZM4 2h.93v.89h-.93ZM0 3h.93v.89h-.93ZM1 3h.93v.89h-.93ZM2 3h.93v.89h-.93ZM3 3h.93v.89h-.93ZM4 3h.93v.89h-.93ZM0 4h.93v.89h-.93ZM4 4h.93v.89h-.93ZM0 5h.93v.89h-.93ZM4 5h.93v.89h-.93ZM0 6h.93v.89h-.93ZM4 6h.93v.89h-.93Z"/>
+    <path transform="translate(12 0)" fill="#1f2328" d="M0 0h.93v.89h-.93ZM1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM4 0h.93v.89h-.93ZM0 1h.93v.89h-.93ZM0 2h.93v.89h-.93ZM0 3h.93v.89h-.93ZM1 3h.93v.89h-.93ZM2 3h.93v.89h-.93ZM3 3h.93v.89h-.93ZM0 4h.93v.89h-.93ZM0 5h.93v.89h-.93ZM0 6h.93v.89h-.93Z"/>
+    <path transform="translate(18 0)" fill="#1f2328" d="M1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM0 1h.93v.89h-.93ZM4 1h.93v.89h-.93ZM0 2h.93v.89h-.93ZM4 2h.93v.89h-.93ZM0 3h.93v.89h-.93ZM1 3h.93v.89h-.93ZM2 3h.93v.89h-.93ZM3 3h.93v.89h-.93ZM4 3h.93v.89h-.93ZM0 4h.93v.89h-.93ZM4 4h.93v.89h-.93ZM0 5h.93v.89h-.93ZM4 5h.93v.89h-.93ZM0 6h.93v.89h-.93ZM4 6h.93v.89h-.93Z"/>
+    <path transform="translate(24 0)" fill="#008394" d="M0 0h.93v.89h-.93ZM1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM4 0h.93v.89h-.93ZM2 1h.93v.89h-.93ZM2 2h.93v.89h-.93ZM2 3h.93v.89h-.93ZM2 4h.93v.89h-.93ZM2 5h.93v.89h-.93ZM2 6h.93v.89h-.93Z"/>
+    <path transform="translate(30 0)" fill="#008394" d="M0 0h.93v.89h-.93ZM4 0h.93v.89h-.93ZM0 1h.93v.89h-.93ZM4 1h.93v.89h-.93ZM0 2h.93v.89h-.93ZM4 2h.93v.89h-.93ZM0 3h.93v.89h-.93ZM4 3h.93v.89h-.93ZM0 4h.93v.89h-.93ZM4 4h.93v.89h-.93ZM0 5h.93v.89h-.93ZM4 5h.93v.89h-.93ZM1 6h.93v.89h-.93ZM2 6h.93v.89h-.93ZM3 6h.93v.89h-.93Z"/>
+    <path transform="translate(36 0)" fill="#008394" d="M0 0h.93v.89h-.93ZM1 0h.93v.89h-.93ZM2 0h.93v.89h-.93ZM3 0h.93v.89h-.93ZM4 0h.93v.89h-.93ZM2 1h.93v.89h-.93ZM2 2h.93v.89h-.93ZM2 3h.93v.89h-.93ZM2 4h.93v.89h-.93ZM2 5h.93v.89h-.93ZM0 6h.93v.89h-.93ZM1 6h.93v.89h-.93ZM2 6h.93v.89h-.93ZM3 6h.93v.89h-.93ZM4 6h.93v.89h-.93Z"/>
+  </g>
+  <path transform="translate(17.8 17)" stroke="url(#spectrum)" stroke-width=".74" d="M0.5 0v-0.78M1.5 0v-0.78M2.5 0v-1.56M3.5 0v-1.56M4.5 0v-0.78M5.5 0v-2.34M6.5 0v-3.12M7.5 0v-1.56M8.5 0v-0.78M9.5 0v-0.78M10.5 0v-1.56M11.5 0v-0.78M12.5 0v-1.56M13.5 0v-2.34M14.5 0v-3.9000000000000004M15.5 0v-3.12M16.5 0v-1.56M17.5 0v-2.34M18.5 0v-1.56M19.5 0v-0.78M20.5 0v-0.78M21.5 0v-1.56M22.5 0v-0.78M23.5 0v-1.56M24.5 0v-2.34M25.5 0v-3.12M26.5 0v-3.9000000000000004M27.5 0v-2.34M28.5 0v-1.56M29.5 0v-1.56M30.5 0v-0.78M31.5 0v-0.78M32.5 0v-1.56M33.5 0v-2.34M34.5 0v-1.56M35.5 0v-0.78M36.5 0v-0.78M37.5 0v-1.56M38.5 0v-0.78M39.5 0v-1.56M40.5 0v-1.56"/>
+</svg>
