@@ -4,7 +4,7 @@ This document provides a comprehensive feature-parity table between the
 [Grafana dashboard JSON models](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/view-dashboard-json-model/)
 and what Grafatui currently supports.
 
-> **Snapshot**: Grafatui v0.1.19. The roadmap prioritizes Grafana parity first,
+> **Snapshot**: Development after v0.1.19. The roadmap prioritizes Grafana parity first,
 > then user-visible product value. See the [roadmap](https://github.com/fedexist/grafatui/blob/main/ROADMAP.md) for milestone
 > slices built from this compatibility ladder.
 
@@ -365,8 +365,10 @@ display-name templates. Field overrides remain unsupported.
 
 `bytes`, `bits`, `binBps` and `binbps` use binary prefixes (1024).
 `decbytes`, `decbits`, `Bps` and `bps` use decimal prefixes (1000).
-Pre-scaled byte units from `kbytes` to `tbytes` and their decimal counterparts
-start at the specified scale. For example, 2 with `mbytes` means 2 MiB.
+If the query already returns a scaled value, use the matching unit. For
+example, `mbytes` displays 2 as 2 MiB. The units `kbytes` through `tbytes`
+use binary prefixes. Add `dec` for decimal prefixes, as in `decmbytes`.
+
 Subsecond units include `ms`, `µs`, `us` and `ns`.
 
 ### Display names

@@ -187,18 +187,13 @@ label appears in the TUI and exports without changing series identity.
 Unsupported expressions produce an import diagnostic and preserve the original
 legend. See the [supported expressions](docs/grafana-compatibility.md#display-names).
 
-### Next candidates for 0.1.x
+### In development since 0.1.19
 
-Review and ship each feature independently.
+- **Units** distinguish bit and byte rates, binary and decimal scales, and
+  pre-scaled data sizes. See [data and duration units](docs/grafana-compatibility.md#data-and-duration-units).
 
-1. **Broader unit formatting:** distinguish bit and byte rates and binary and
-   decimal units. Cover pre-scaled values such as `mbytes` in the
-   [V2 example](examples/dashboards/grafana_v2_compatibility.json). Preserve
-   the compact fallback for unknown units across the TUI and exports.
-2. **Numeric range value mappings:** extend the exact-value mapping path to
-   numeric ranges and mapped text. Define overlap, boundary, and precedence
-   rules before implementation; regex, special-value, and mapping-color modes
-   remain separate work.
+The next candidate is support for numeric range mappings. Define how to handle
+overlapping ranges, endpoints and exact matches before implementation.
 
 **Release gate:** Classic and V2 fixtures, unsupported-setting diagnostics,
 render-buffer and export assertions, full tests, strict linting, and updated
@@ -246,7 +241,7 @@ This is the main backlog, ordered by Grafana parity domain.
 
 | Feature | Grafana field / behavior | User value | Complexity | Status |
 |---|---|---|---|---|
-| **Broader unit formatting** | `fieldConfig.defaults.unit` | Extends the shipped common-unit subset to more Grafana units | 🟡 | 🔜 Proposed |
+| **Broader unit formatting** | `fieldConfig.defaults.unit` | Extends the shipped common-unit subset to more Grafana units | 🟡 | 🔶 Partial |
 | **Additional no-value coverage** | `fieldConfig.defaults.noValue` | Audit remaining gaps after the 0.1.18 Gauge null-value fix | 🟢 | 📋 |
 | **Value mappings** | `fieldConfig.defaults.mappings` | Exact numeric values render mapped text; numeric ranges are proposed next | 🟡 | 🔶 Partial |
 | **Numeric range mappings** | `fieldConfig.defaults.mappings` with `type: range` | Adds mapped text for bounded numeric intervals | 🟡 | 🔜 Proposed |
@@ -364,7 +359,7 @@ Goal: imported dashboards should be more readable and less silently degraded.
 | Item | Why it belongs here | Complexity | Status |
 |---|---|---|---|
 | Value mappings | Exact numeric text is shipped; range and other kinds remain | 🟡 | 🔶 Partial |
-| Broader unit formatting | Expands the shipped common-unit subset to more Grafana dashboards | 🟡 | 🔜 Proposed |
+| Broader unit formatting | Expands the shipped common-unit subset to more Grafana dashboards | 🟡 | 🔶 Partial |
 | Additional no-value coverage | Completes the shipped fallback behavior where terminal rendering can use it | 🟢 | 📋 |
 | Hidden targets | Prevents helper queries from appearing as normal series | 🟢 | ✅ |
 | Unsupported panel warnings | Builds trust in imported results | 🟢 | ✅ |
@@ -439,8 +434,8 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 Recommended order for the next focused development cycle:
 
-1. Choose real Classic/V2 fixtures for unit formatting and numeric range
-   mappings. Verify that formatting leaves raw values and queries unchanged.
+1. Use Classic and V2 dashboards to test unit formatting.
+   Make sure that formatting leaves raw values and queries unchanged.
 2. Design and review each slice separately, then implement it in its own PR
    with importer, TUI, export, diagnostic, and regression coverage.
 3. Defer any slice whose behavior or verification is not ready; do not hold a
