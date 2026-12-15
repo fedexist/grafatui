@@ -60,6 +60,13 @@ resolved variables, time range, selection, search, scroll positions, and display
 preferences. It also calculates repeated panels and evaluates visibility
 conditions.
 
+The variable picker keeps its draft in `AppState` outside refresh snapshots.
+This lets a refresh finish while someone filters options. On Enter,
+`VariableRuntime` checks the choices against current options and commits
+the selection. The runtime requests a fresh generation so an older result
+cannot overwrite that selection. Classic and V2 query and custom variables
+share the root scope so the same logic can refresh dependent choices.
+
 A `PanelRuntime` brings together a panel's definition, fetched data, and display
 preferences. Its `PanelId` identifies the panel across refreshes, even when
 repeated panels change order. This lets selection and display preferences

@@ -303,18 +303,18 @@ V2 dashboard outside this grid, rows, tabs, and AutoGrid subset.
 | `templating.list[].name` | ✅ Supported | Used as `$var` or `${var}` in queries |
 | `templating.list[].current.value` | ✅ Supported | Used as default value |
 | `templating.list[].current.text` | 🔶 Partial | Used as fallback if `value` is missing |
-| `templating.list[].allValue` | ✅ Supported | Used when value is `$__all`, falls back to `.*` |
+| `templating.list[].allValue` | ✅ Supported | Custom All expression, otherwise use available options or `.*` |
 | `templating.list[].type` | 🔶 Partial | `query` variables are resolved for Prometheus |
 | `templating.list[].query` | 🔶 Partial | Supports Prometheus `label_values(...)` and `query_result(...)` |
 | `templating.list[].definition` | 🔶 Partial | Used as a fallback query expression for dynamic query variables |
 | `templating.list[].datasource` | ❌ Not Implemented | |
 | `templating.list[].regex` | 🔶 Partial | Applied to dynamic query variable results |
 | `templating.list[].sort` | ❌ Not Implemented | |
-| `templating.list[].multi` | ❌ Not Implemented | Multi-value selection not supported |
-| `templating.list[].includeAll` | ❌ Not Implemented | |
+| `templating.list[].multi` | 🔶 Partial | Space toggles multiple choices for query and custom variables |
+| `templating.list[].includeAll` | 🔶 Partial | All uses a custom expression or the available options |
 | `templating.list[].refresh` | ✅ Supported | `0` keeps a saved value, `1` resolves on load, and `2` also resolves on manual/time-range changes; periodic panel refreshes do not re-run variables |
-| `templating.list[].options` | ❌ Not Implemented | No dropdown/picker UI |
-| `templating.list[].hide` | ❌ Not Implemented | |
+| `templating.list[].options` | 🔶 Partial | [Variable picker](keyboard-and-mouse.md#variable-picker) for dashboard query and custom options |
+| `templating.list[].hide` | 🔶 Partial | Hidden variables (`2`) are excluded from the picker |
 | CLI `--var KEY=VALUE` override | ✅ Supported | Overrides dashboard defaults from command line |
 | Config file `vars` override | ✅ Supported | Overrides via TOML config |
 
@@ -324,12 +324,12 @@ V2 dashboard outside this grid, rows, tabs, and AutoGrid subset.
 |---|---|---|
 | `$varname` | ✅ Supported | Simple substitution |
 | `${varname}` | ✅ Supported | Braced substitution |
-| `${varname:regex}` | ❌ Not Implemented | Format modifiers not supported |
-| `${varname:pipe}` | ❌ Not Implemented | |
-| `${varname:csv}` | ❌ Not Implemented | |
+| `${varname:regex}` | 🔶 Partial | Escaped alternatives in quoted PromQL matchers |
+| `${varname:pipe}` | 🔶 Partial | Pipe-separated values |
+| `${varname:csv}` | 🔶 Partial | Comma-separated values |
 | `${varname:json}` | ❌ Not Implemented | |
 | `${varname:queryparam}` | ❌ Not Implemented | |
-| `$__all` | ✅ Supported | Replaced with `allValue` or `.*` |
+| `$__all` | ✅ Supported | Uses `allValue`, available choices, or `.*` when no choices are available |
 
 ---
 
@@ -491,8 +491,8 @@ category, especially when Classic and V2 share the same behavior.
 | Panel Common Fields | 11 | 0 | 6 | 2 |
 | Targets | 6 | 0 | 5 | 1 |
 | PromQL Special Variables | 7 | 0 | 0 | 0 |
-| Templating | 7 | 5 | 6 | 0 |
-| Variable Substitution | 3 | 0 | 5 | 0 |
+| Templating | 7 | 9 | 2 | 0 |
+| Variable Substitution | 3 | 3 | 2 | 0 |
 | Field Configuration | 4 | 9 | 5 | 1 |
 | Thresholds | 5 | 0 | 0 | 0 |
 | Panel Options | 0 | 4 | 10 | 0 |
@@ -500,7 +500,7 @@ category, especially when Classic and V2 share the same behavior.
 | Data Links & Transformations | 0 | 0 | 2 | 1 |
 | Alert Rules | 0 | 0 | 3 | 0 |
 | Datasource Configuration | 3 | 0 | 5 | 0 |
-| **Total** | 72 | 28 | 76 | 15 |
+| **Total** | 72 | 35 | 69 | 15 |
 
 ---
 
