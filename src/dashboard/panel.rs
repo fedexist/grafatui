@@ -130,7 +130,7 @@ pub(crate) struct Thresholds {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ValueMapping {
-    pub(crate) value: f64,
+    pub(crate) range: std::ops::RangeInclusive<f64>,
     pub(crate) text: String,
 }
 
@@ -148,7 +148,7 @@ impl DisplayFormat {
             .map(|value| {
                 self.value_mappings
                     .iter()
-                    .find(|mapping| mapping.value == value)
+                    .find(|mapping| mapping.range.contains(&value))
                     .map(|mapping| mapping.text.clone())
                     .unwrap_or_else(|| self.format_number(value))
             })

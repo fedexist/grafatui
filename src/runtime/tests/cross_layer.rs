@@ -585,3 +585,46 @@ fn stat_displays_iec_units() {
         "{text}"
     );
 }
+
+#[test]
+fn imported_range_renders_stat_and_svg() {
+    let path = std::env::temp_dir().join("grafatui-range-render.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "title": "Mapped",
+            "panels": [{
+                "type": "stat",
+                "title": "Service",
+                "targets": [{"expr": "up"}],
+                "fieldConfig": {"defaults": {"mappings": [{
+                    "type": "range",
+                    "options": {"from":0,"to":1,"result": {"text": "Healthy"}}
+                }]}}
+            }]
+        }"#,
+    )
+    .unwrap();
+    let imported = crate::grafana::load_grafana_dashboard(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+
+    let mut app = test_app();
+    let mut panel = graph_panel("Service");
+    panel.spec_mut().panel_type = PanelType::Stat;
+    panel.spec_mut().display = imported.spec.panels[0].display.clone();
+    panel.data.series = vec![SeriesView {
+        query_index: 0,
+        name: "up".to_string(),
+        display_name: None,
+        value: Some(1.0),
+        points: vec![(1_700_000_000.0, 1.0)],
+    }];
+    app.panels = vec![panel];
+    app.reindex_panels_for_test();
+    app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
+    assert_eq!(app.panels[0].data.series[0].value, Some(1.0));
+
+    let text = draw_contract_capture(&app, 80, 24, "ranges");
+    assert!(text.contains("Healthy") && text.contains("Service"));
+    assert!(crate::export::render_svg(&app.view(), Rect::new(0, 0, 80, 24)).contains("Healthy"));
+}

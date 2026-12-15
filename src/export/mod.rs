@@ -1205,7 +1205,7 @@ mod tests {
             let mut app = test_app_with_panel_type(panel_type);
             app.panels[0].spec_mut().display.value_mappings =
                 vec![crate::dashboard::panel::ValueMapping {
-                    value: 1.0,
+                    range: 1.0..=1.0,
                     text: "Healthy".to_string(),
                 }];
             app.panels[0].data.series[0].value = Some(1.0);

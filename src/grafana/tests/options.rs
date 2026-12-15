@@ -245,7 +245,7 @@ fn exact_mapping_precedence_and_unsupported_kinds_are_explicit() {
                 "fieldConfig": {"defaults": {"mappings": [
                     {"type": "value", "options": {"1": {"text": "First"}}},
                     {"type": "value", "options": {"1.0": {"text": "Second"}}},
-                    {"type": "range", "options": {"from": 0, "to": 10, "result": {"text": "Range"}}}
+                    {"type": "range", "options": {"from": 11, "to": 10, "result": {"text": "Range"}}}
                 ]}}
             }]
         }"#,
@@ -265,6 +265,43 @@ fn exact_mapping_precedence_and_unsupported_kinds_are_explicit() {
     assert!(
         dashboard.diagnostics[0]
             .message
-            .contains("only exact numeric-to-text mappings are supported")
+            .contains("expected exact numeric or range mappings with text")
     );
+}
+
+#[test]
+fn ordered_numeric_ranges_in_classic_and_v2() {
+    let defaults = serde_json::json!({"noValue":"missing","mappings":[
+        {"type":"range","options":{"from":null,"to":-1,"result":{"text":"negative"}}},
+        {"type":"value","options":{"0":{"text":"zero"}}},
+        {"type":"range","options":{"from":0,"to":1,"result":{"text":"Healthy"}}},
+        {"type":"range","options":{"from":1,"result":{"text":"high"}}},
+        {"type":"value","options":{"2":{"text":"late"}}}
+    ]});
+    let classic = serde_json::json!({"title":"Test","panels":[{"type":"stat","title":"Service","targets":[{"expr":"up"}],"fieldConfig":{"defaults":defaults}}]});
+    let mut v2 = valid_v2_resource();
+    make_v2_panel_importable(&mut v2);
+    v2["spec"]["elements"]["panel-1"]["spec"]["vizConfig"]["spec"]["fieldConfig"]["defaults"] =
+        defaults;
+    for input in [classic, v2] {
+        let dashboard = parse_grafana_dashboard(&input.to_string()).unwrap();
+        assert!(
+            dashboard.diagnostics.is_empty(),
+            "{:?}",
+            dashboard.diagnostics
+        );
+        let display = &dashboard.spec.panels[0].display;
+        for (value, expected) in [
+            (-2., "negative"),
+            (-1., "negative"),
+            (-0.5, "-0.50"),
+            (0., "zero"),
+            (0.5, "Healthy"),
+            (1., "Healthy"),
+            (2., "high"),
+        ] {
+            assert_eq!(display.format_value(Some(value)), expected);
+        }
+        assert_eq!(display.format_value(None), "missing");
+    }
 }
