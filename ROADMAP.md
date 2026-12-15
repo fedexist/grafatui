@@ -191,9 +191,8 @@ legend. See the [supported expressions](docs/grafana-compatibility.md#display-na
 
 - **Units** distinguish bit and byte rates, binary and decimal scales, and
   pre-scaled data sizes. See [data and duration units](docs/grafana-compatibility.md#data-and-duration-units).
-
-The next candidate is support for numeric range mappings. Define how to handle
-overlapping ranges, endpoints and exact matches before implementation.
+- **Numeric range mappings** use inclusive bounds and the first matching
+  entry. Regex, special values and mapping colors remain open.
 
 **Release gate:** Classic and V2 fixtures, unsupported-setting diagnostics,
 render-buffer and export assertions, full tests, strict linting, and updated
@@ -243,8 +242,8 @@ This is the main backlog, ordered by Grafana parity domain.
 |---|---|---|---|---|
 | **Broader unit formatting** | `fieldConfig.defaults.unit` | Extends the shipped common-unit subset to more Grafana units | 🟡 | 🔶 Partial |
 | **Additional no-value coverage** | `fieldConfig.defaults.noValue` | Audit remaining gaps after the 0.1.18 Gauge null-value fix | 🟢 | 📋 |
-| **Value mappings** | `fieldConfig.defaults.mappings` | Exact numeric values render mapped text; numeric ranges are proposed next | 🟡 | 🔶 Partial |
-| **Numeric range mappings** | `fieldConfig.defaults.mappings` with `type: range` | Adds mapped text for bounded numeric intervals | 🟡 | 🔜 Proposed |
+| **Value mappings** | `fieldConfig.defaults.mappings` | Exact values and numeric ranges render mapped text | 🟡 | 🔶 Partial |
+| **Numeric range mappings** | `fieldConfig.defaults.mappings` with `type: range` | Adds mapped text for bounded numeric intervals | 🟡 | 🔶 Partial |
 | **Display names** | `fieldConfig.defaults.displayName` | Literal text and selected `__field` expressions are supported | 🟡 | 🔶 Partial |
 | **Color mode subset** | `fieldConfig.defaults.color` | Honors configured color intent where terminal rendering permits | 🟡 | 📋 |
 | **Field overrides subset** | `fieldConfig.overrides` | Per-series units/names/colors for common matcher types | 🔴 | 💡 |
@@ -358,7 +357,7 @@ Goal: imported dashboards should be more readable and less silently degraded.
 
 | Item | Why it belongs here | Complexity | Status |
 |---|---|---|---|
-| Value mappings | Exact numeric text is shipped; range and other kinds remain | 🟡 | 🔶 Partial |
+| Value mappings | Exact and range text mappings are implemented. Special values, regex and colors remain | 🟡 | 🔶 Partial |
 | Broader unit formatting | Expands the shipped common-unit subset to more Grafana dashboards | 🟡 | 🔶 Partial |
 | Additional no-value coverage | Completes the shipped fallback behavior where terminal rendering can use it | 🟢 | 📋 |
 | Hidden targets | Prevents helper queries from appearing as normal series | 🟢 | ✅ |
@@ -434,7 +433,7 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 Recommended order for the next focused development cycle:
 
-1. Use Classic and V2 dashboards to test unit formatting.
+1. Use Classic and V2 dashboards to test unit formatting and numeric ranges.
    Make sure that formatting leaves raw values and queries unchanged.
 2. Design and review each slice separately, then implement it in its own PR
    with importer, TUI, export, diagnostic, and regression coverage.

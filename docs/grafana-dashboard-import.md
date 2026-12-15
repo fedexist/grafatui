@@ -111,18 +111,21 @@ SVG/PNG exports. The underlying numeric value remains unchanged for sorting,
 scaling, thresholds, sparklines, and graph axes; an unmatched value continues
 through the normal unit and decimal formatter.
 
-The first matching entry wins, including overlaps between exact values and
-ranges. Both endpoints are inclusive. A missing or null endpoint is unbounded.
+Grafatui uses the first match, even if an exact value and a range both match.
+A range includes both endpoints. If you omit an endpoint or set it to `null`,
+the range has no limit on that side.
 For example, the following mapping includes both 0 and 1.
 
 ```json
 {"type":"range","options":{"from":0,"to":1,"result":{"text":"Healthy"}}}
 ```
 
-Reversed or nonnumeric bounds produce a warning. Valid entries still apply.
-Regex, null/NaN special-value mappings, and mapping colors are not part
-of this focused subset. Unsupported mapping kinds produce an import warning;
-null values continue to use the existing `noValue` behavior where supported.
+Grafatui warns if the lower bound exceeds the upper bound or if a bound
+is not a number. It still applies valid entries.
+
+Grafatui ignores mapping colors and warns about unsupported mapping types,
+such as regular expressions and special values. Panels that support `noValue`
+use it for null values.
 
 ## Import Diagnostics
 
