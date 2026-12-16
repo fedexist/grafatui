@@ -1,53 +1,73 @@
-# Grafatui
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img src=".github/assets/logo-light.svg" alt="Grafatui" width="540">
+  </picture>
+</p>
 
-[![CI](https://github.com/fedexist/grafatui/workflows/CI/badge.svg)](https://github.com/fedexist/grafatui/actions/workflows/ci.yml)
-[![Crates.io](https://img.shields.io/crates/v/grafatui.svg)](https://crates.io/crates/grafatui)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Rust Version](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org)
-[![docs.rs](https://img.shields.io/docsrs/grafatui)](https://docs.rs/grafatui)
+<p align="center">
+  <strong>Your Grafana dashboards, in the terminal.</strong><br>
+  Explore Prometheus metrics over SSH.
+</p>
 
-**Grafatui** is a terminal user interface for Prometheus, inspired by Grafana. It lets you inspect time-series dashboards from a fast, keyboard-driven TUI that works well over SSH and in minimal environments.
+<p align="center">
+  <a href="https://crates.io/crates/grafatui"><img src="https://img.shields.io/crates/v/grafatui.svg" alt="Crates.io"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue.svg" alt="Apache 2.0 license"></a>
+</p>
 
-<a href="https://terminaltrove.com/grafatui/"><img src="https://cdn.terminaltrove.com/media/badges/tool_of_the_week/svg/terminal_trove_tool_of_the_week_gold_on_black_bg.svg" alt="Terminal Trove Tool of the Week" width="204"></a>
+<p align="center">
+  <a href="#quick-start">Install</a> ·
+  <a href="https://fedexist.github.io/grafatui/">User guide</a> ·
+  <a href="https://fedexist.github.io/grafatui/grafana-dashboard-import.html">Import a dashboard</a>
+</p>
 
-[![Navigating the Prometheus dashboard and expanding panels in Grafatui](.github/assets/demo.gif)](https://asciinema.org/a/vMRNEjG0FEDKGP31)
+[![Grafatui in the Dracula theme showing synthetic traffic, expanding the requests panel and inspecting a spike](.github/assets/demo.gif)](.github/assets/demo.gif)
 
-[Watch the full demo on Asciinema](https://asciinema.org/a/vMRNEjG0FEDKGP31)
+<p align="center">
+  <kbd>j</kbd> <kbd>k</kbd> Navigate &nbsp;
+  <kbd>f</kbd> Fullscreen &nbsp;
+  <kbd>v</kbd> Inspect &nbsp;
+  <kbd>q</kbd> Quit
+</p>
+
+<p align="center">
+  <a href=".github/assets/inspect.png"><img src=".github/assets/inspect.png" alt="Inspect a traffic spike in fullscreen" width="49%"></a>
+  <a href=".github/assets/workers.png"><img src=".github/assets/workers.png" alt="Compare CPU load by worker in a bar gauge and table" width="49%"></a>
+</p>
+
+<p align="center">
+  <a href=".github/assets/inspect.png">Inspect a traffic spike</a> ·
+  <a href=".github/assets/workers.png">Compare CPU by worker</a>
+</p>
+
+<p align="center">
+  <a href="https://terminaltrove.com/grafatui/"><img src="https://cdn.terminaltrove.com/media/badges/tool_of_the_week/svg/terminal_trove_tool_of_the_week_gold_on_black_bg.svg" alt="Terminal Trove Tool of the Week" width="204"></a>
+</p>
 
 ## Quick Start
 
-Install with Homebrew on macOS or Linux:
+Install with Homebrew on macOS or Linux.
 
 ```bash
 brew install fedexist/grafatui/grafatui
 ```
 
-Or install the latest prebuilt binary:
+With Prometheus running at `http://localhost:9090`, launch Grafatui.
 
 ```bash
-bash -o pipefail -c 'curl --proto =https --tlsv1.2 -LsSf https://raw.githubusercontent.com/fedexist/grafatui/main/install.sh | bash'
+grafatui
 ```
 
-Or install from crates.io:
+Already have a Grafana dashboard? Open its exported JSON file.
 
 ```bash
-cargo install grafatui
+grafatui --grafana-json dashboard.json
 ```
 
-Run against a Prometheus instance:
+[Cargo and prebuilt binaries](https://fedexist.github.io/grafatui/installation.html) ·
+[Remote Prometheus](https://fedexist.github.io/grafatui/quick-start.html#connect-to-prometheus)
 
-```bash
-grafatui --prometheus-url http://localhost:9090
-```
-
-Or try the included demo:
-
-```bash
-git clone https://github.com/fedexist/grafatui.git
-cd grafatui
-cd examples/demo && docker-compose up -d && sleep 5 && cd ../..
-cargo run -- --grafana-json examples/dashboards/prometheus_demo.json --prometheus-url http://localhost:19090
-```
+**No Prometheus instance?** [Try the Docker demo](examples/demo/README.md) with the sample dashboard.
 
 ## Features
 
