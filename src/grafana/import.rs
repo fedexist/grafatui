@@ -241,7 +241,7 @@ fn import_panel(
             out.diagnostics.push(ImportDiagnostic::new(
                 "ignored_field",
                 path,
-                "`fieldConfig.defaults.mappings` contains unsupported entries; only exact numeric-to-text mappings are supported",
+                "`fieldConfig.defaults.mappings` contains unsupported entries; expected exact numeric or range mappings with text",
             ));
         }
         graph_options = graph_options_from_custom(defaults.custom.as_ref());
@@ -373,6 +373,20 @@ fn import_layout_nodes(
     Ok(items)
 }
 
+fn range_mapping(options: &serde_json::Value) -> Option<crate::dashboard::panel::ValueMapping> {
+    let bound = |key: &str, fallback| match options.get(key) {
+        None | Some(serde_json::Value::Null) => Some(fallback),
+        Some(number) => number.as_f64().filter(|n| n.is_finite()),
+    };
+    let from = bound("from", f64::NEG_INFINITY)?;
+    let to = bound("to", f64::INFINITY)?;
+    let text = options.get("result")?.get("text")?.as_str()?;
+    (from <= to).then(|| crate::dashboard::panel::ValueMapping {
+        range: from..=to,
+        text: text.to_owned(),
+    })
+}
+
 fn parse_value_mappings(
     raw: Option<&serde_json::Value>,
 ) -> (Vec<crate::dashboard::panel::ValueMapping>, bool) {
@@ -386,7 +400,16 @@ fn parse_value_mappings(
     let mut mappings = Vec::new();
     let mut fully_supported = true;
     for entry in entries {
-        if entry.get("type").and_then(serde_json::Value::as_str) != Some("value") {
+        let kind = entry.get("type").and_then(serde_json::Value::as_str);
+        if kind == Some("range") {
+            if let Some(mapping) = entry.get("options").and_then(range_mapping) {
+                mappings.push(mapping);
+            } else {
+                fully_supported = false;
+            }
+            continue;
+        }
+        if kind != Some("value") {
             fully_supported = false;
             continue;
         }
@@ -408,7 +431,10 @@ fn parse_value_mappings(
                 .map(str::to_owned);
             match (value, text) {
                 (Some(value), Some(text)) => {
-                    mappings.push(crate::dashboard::panel::ValueMapping { value, text });
+                    mappings.push(crate::dashboard::panel::ValueMapping {
+                        range: value..=value,
+                        text,
+                    });
                 }
                 _ => fully_supported = false,
             }

@@ -322,7 +322,7 @@ fn test_import_diagnostics_report_unsupported_mapping_and_reduce_options() {
                 "fieldConfig": {
                     "defaults": {
                         "mappings": [
-                            { "type": "range", "options": { "from": 0, "to": 1, "result": { "text": "Down" } } }
+                            { "type": "range", "options": { "from": "invalid", "to": 1, "result": { "text": "Down" } } }
                         ]
                     }
                 },

@@ -105,15 +105,27 @@ endpoint with the current start/end window and an optional metric selector.
 
 ## Value Mappings
 
-Grafatui imports exact numeric Grafana `value` mappings whose results contain
+Grafatui imports numeric `value` and `range` mappings whose results contain
 text. Mapped text is used by Stat, Gauge, BarGauge, Table, graph legends, and
 SVG/PNG exports. The underlying numeric value remains unchanged for sorting,
 scaling, thresholds, sparklines, and graph axes; an unmatched value continues
 through the normal unit and decimal formatter.
 
-Range, regex, null/NaN special-value mappings, and mapping colors are not part
-of this focused subset. Unsupported mapping kinds produce an import warning;
-null values continue to use the existing `noValue` behavior where supported.
+Grafatui uses the first match, even if an exact value and a range both match.
+A range includes both endpoints. If you omit an endpoint or set it to `null`,
+the range has no limit on that side.
+For example, the following mapping includes both 0 and 1.
+
+```json
+{"type":"range","options":{"from":0,"to":1,"result":{"text":"Healthy"}}}
+```
+
+Grafatui warns if the lower bound exceeds the upper bound or if a bound
+is not a number. It still applies valid entries.
+
+Grafatui ignores mapping colors and warns about unsupported mapping types,
+such as regular expressions and special values. Panels that support `noValue`
+use it for null values.
 
 ## Import Diagnostics
 

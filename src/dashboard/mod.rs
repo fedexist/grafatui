@@ -454,11 +454,11 @@ mod tests {
             decimals: Some(1),
             no_value: Some("n/a".to_string()),
             value_mappings: vec![ValueMapping {
-                value: 0.0,
+                range: 0.0..=0.0,
                 text: "zero".to_string(),
             }],
         };
-        assert_eq!(display.format_number(1_536.0), "1.5KB");
+        assert_eq!(display.format_number(1_536.0), "1.5KiB");
         assert_eq!(display.format_value(Some(0.0)), "zero");
         assert_eq!(display.format_value(None), "n/a");
 

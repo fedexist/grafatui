@@ -1,6 +1,7 @@
 # Grafana dashboard compatibility
 
-Grafatui v0.1.19 reads exported dashboard files and queries **Prometheus** directly.
+This guide covers development after v0.1.19. Grafatui reads exported
+dashboard files and queries **Prometheus** directly.
 Start with the file format, then check the panels and queries you use.
 
 | Export | Support | What to check |
@@ -184,12 +185,28 @@ share these settings. Field overrides are unsupported.
 | Setting | Behavior |
 |---|---|
 | `min`, `max` | Set graph bounds, gauge limits and the range for percentage thresholds. |
-| `unit` | Common byte, bit, time, percent, operations, request and byte rates are formatted. Both `bps` and `Bps` display bytes per second. Unknown units use compact SI notation. |
+| `unit` | Supports [data and duration units](#data-and-duration-units), percentages, operations and request rates. Unknown units use compact SI notation. |
 | `decimals` | Controls precision in values, axes, legends and exports. |
-| `mappings` | Exact numeric `value` mappings change text in stats, gauges, bar gauges, tables, graph legends and exports. Other mapping kinds warn. Mapping colors are ignored. |
+| `mappings` | Numeric [value and range mappings](grafana-dashboard-import.md#value-mappings) change text in stats, gauges, bar gauges, tables, graph legends and exports. The first match wins. Regex and special-value mappings produce warnings. Mapping colors are ignored. |
 | `noValue` | Replaces null stat, gauge and table values. Empty panels still show `No data`. |
 | `color` | Grafatui uses the theme palette. |
 | `displayName` | Literal text or a supported expression changes the label in the terminal and exports without changing series identity. |
+
+### Data and duration units
+
+Unit IDs are case-sensitive. Use `bps` for bits per second and `Bps` for
+bytes per second.
+
+| Scale | Sizes | Rates |
+|---|---|---|
+| Binary (1024) | `bytes`, `bits` | `binBps`, `binbps` |
+| Decimal (1000) | `decbytes`, `decbits` | `Bps`, `bps` |
+
+If a query already returns a scaled value, use the matching unit. For
+example, `mbytes` displays 2 as 2 MiB. The units `kbytes` through `tbytes`
+use binary prefixes. Add `dec` for decimal prefixes, as in `decmbytes`.
+
+Subsecond units include `ms`, `µs`, `us` and `ns`.
 
 ### Display names
 

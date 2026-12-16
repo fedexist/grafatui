@@ -130,7 +130,7 @@ pub(crate) struct Thresholds {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ValueMapping {
-    pub(crate) value: f64,
+    pub(crate) range: std::ops::RangeInclusive<f64>,
     pub(crate) text: String,
 }
 
@@ -148,7 +148,7 @@ impl DisplayFormat {
             .map(|value| {
                 self.value_mappings
                     .iter()
-                    .find(|mapping| mapping.value == value)
+                    .find(|mapping| mapping.range.contains(&value))
                     .map(|mapping| mapping.text.clone())
                     .unwrap_or_else(|| self.format_number(value))
             })
@@ -156,47 +156,23 @@ impl DisplayFormat {
     }
 
     pub(crate) fn format_number(&self, value: f64) -> String {
-        // Keep this first pass intentionally small: these common Grafana units
-        // unlock most imported dashboard readability while unknown units retain
-        // Grafatui's previous compact SI behavior instead of rendering worse.
-        match self.unit_key().as_deref() {
-            Some("bytes" | "decbytes") => format_scaled(
-                value,
-                &["B", "KB", "MB", "GB", "TB", "PB"],
-                self.decimals,
-                "",
-            ),
-            Some("bits" | "decbits") => format_scaled(
-                value,
-                &["b", "Kb", "Mb", "Gb", "Tb", "Pb"],
-                self.decimals,
-                "",
-            ),
-            Some("s" | "seconds") => format_duration_seconds(value, self.decimals),
-            Some("ms") => format_suffix(value, self.decimals, "ms"),
-            Some("percent") => format_suffix(value, self.decimals, "%"),
+        let unit = self.unit.as_deref().unwrap_or_default().trim();
+        if let Some(data) = format_data(value, self.decimals, unit) {
+            return data;
+        }
+        match unit.to_ascii_lowercase().as_str() {
+            "ns" => format_suffix(value, self.decimals, "ns"),
+            "µs" | "us" => format_suffix(value, self.decimals, "µs"),
+            "s" | "seconds" => format_duration_seconds(value, self.decimals),
+            "ms" => format_suffix(value, self.decimals, "ms"),
+            "percent" => format_suffix(value, self.decimals, "%"),
             // Grafana's percentunit stores ratios as 0.0-1.0, so scale to the
             // user-facing percent text dashboards expect.
-            Some("percentunit") => format_suffix(value * 100.0, self.decimals, "%"),
-            Some("ops") => format_rate(value, self.decimals, " ops/s"),
-            Some("reqps" | "rps") => format_rate(value, self.decimals, " req/s"),
-            Some("bps" | "bytes/sec" | "bytes/s") => format_scaled(
-                value,
-                &["B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s"],
-                self.decimals,
-                "",
-            ),
-            Some("short" | "none") | None => format_si_with_decimals(value, self.decimals),
-            Some(_) => format_si_with_decimals(value, self.decimals),
+            "percentunit" => format_suffix(value * 100.0, self.decimals, "%"),
+            "ops" => format_rate(value, self.decimals, " ops/s"),
+            "reqps" | "rps" => format_rate(value, self.decimals, " req/s"),
+            _ => format_si_with_decimals(value, self.decimals),
         }
-    }
-
-    fn unit_key(&self) -> Option<String> {
-        self.unit
-            .as_deref()
-            .map(str::trim)
-            .filter(|unit| !unit.is_empty())
-            .map(|unit| unit.to_ascii_lowercase())
     }
 }
 
@@ -222,26 +198,38 @@ fn format_rate(value: f64, decimals: Option<usize>, suffix: &str) -> String {
     format!("{}{suffix}", format_si_with_decimals(value, decimals))
 }
 
-fn format_scaled(
-    value: f64,
-    suffixes: &[&str],
-    decimals: Option<usize>,
-    separator: &str,
-) -> String {
-    let mut scaled = value;
-    let mut suffix_index = 0;
-
-    while scaled.abs() >= 1000.0 && suffix_index + 1 < suffixes.len() {
-        scaled /= 1000.0;
-        suffix_index += 1;
+// Grafana unit IDs are case-sensitive: Bps is bytes, bps is bits.
+fn format_data(mut value: f64, decimals: Option<usize>, unit: &str) -> Option<String> {
+    let (binary, mut index, suffix) = match unit {
+        "bytes" => (true, 0, "B"),
+        "bits" => (true, 0, "b"),
+        "decbytes" => (false, 0, "B"),
+        "decbits" => (false, 0, "b"),
+        "kbytes" | "deckbytes" => (unit == "kbytes", 1, "B"),
+        "mbytes" | "decmbytes" => (unit == "mbytes", 2, "B"),
+        "gbytes" | "decgbytes" => (unit == "gbytes", 3, "B"),
+        "tbytes" | "dectbytes" => (unit == "tbytes", 4, "B"),
+        "binBps" => (true, 0, "B/s"),
+        "binbps" => (true, 0, "b/s"),
+        "Bps" | "bytes/sec" | "bytes/s" => (false, 0, "B/s"),
+        "bps" => (false, 0, "b/s"),
+        _ => return None,
+    };
+    let (base, prefixes) = if binary {
+        (1024., ["", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"])
+    } else {
+        (1000., ["", "k", "M", "G", "T", "P", "E"])
+    };
+    while value.abs() >= base && index + 1 < prefixes.len() {
+        value /= base;
+        index += 1;
     }
-
-    format!(
-        "{:.*}{separator}{}",
+    Some(format!(
+        "{:.*}{}{suffix}",
         decimals.unwrap_or(2),
-        scaled,
-        suffixes[suffix_index]
-    )
+        value,
+        prefixes[index]
+    ))
 }
 
 fn format_duration_seconds(value: f64, decimals: Option<usize>) -> String {
@@ -283,7 +271,7 @@ mod tests {
             no_value: None,
             value_mappings: vec![],
         };
-        assert_eq!(bytes.format_number(1_536.0), "1.54KB");
+        assert_eq!(bytes.format_number(1_536.0), "1.50KiB");
 
         let bits = DisplayFormat {
             unit: Some("bits".to_string()),
@@ -291,7 +279,32 @@ mod tests {
             no_value: None,
             value_mappings: vec![],
         };
-        assert_eq!(bits.format_number(1_536.0), "1.5Kb");
+        assert_eq!(bits.format_number(1_536.0), "1.5Kib");
+    }
+
+    #[test]
+    fn grafana_data_units_preserve_case_and_scale() {
+        for (unit, input, expected) in [
+            ("Bps", 1000., "1.0kB/s"),
+            ("bps", 1000., "1.0kb/s"),
+            ("binBps", 1024., "1.0KiB/s"),
+            ("binbps", -1024., "-1.0Kib/s"),
+            ("bytes", 1000., "1000.0B"),
+            ("decbytes", 1000., "1.0kB"),
+            ("decbits", 1e6, "1.0Mb"),
+            ("mbytes", 2., "2.0MiB"),
+            ("mbytes", 1024., "1.0GiB"),
+            ("decmbytes", 1000., "1.0GB"),
+            ("µs", 20., "20.0µs"),
+            ("ns", 10., "10.0ns"),
+        ] {
+            let display = DisplayFormat {
+                unit: Some(unit.into()),
+                decimals: Some(1),
+                ..Default::default()
+            };
+            assert_eq!(display.format_number(input), expected, "{unit}");
+        }
     }
 
     #[test]

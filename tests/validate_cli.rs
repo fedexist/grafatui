@@ -180,7 +180,7 @@ fn validate_strict_accepts_exact_numeric_value_mappings() {
 }
 
 #[test]
-fn validate_strict_rejects_unsupported_value_mapping_kinds() {
+fn validate_strict_rejects_invalid_range_bounds() {
     let path = write_dashboard(
         "range-value-mapping",
         r#"{
@@ -191,7 +191,7 @@ fn validate_strict_rejects_unsupported_value_mapping_kinds() {
                 "targets": [{"expr": "up"}],
                 "fieldConfig": {"defaults": {"mappings": [{
                     "type": "range",
-                    "options": {"from": 0, "to": 1, "result": {"text": "Low"}}
+                    "options": {"from": "invalid", "to": 1, "result": {"text": "Low"}}
                 }]}}
             }]
         }"#,
@@ -207,7 +207,7 @@ fn validate_strict_rejects_unsupported_value_mapping_kinds() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("fieldConfig.defaults.mappings"), "{stderr}");
-    assert!(stderr.contains("exact numeric-to-text"), "{stderr}");
+    assert!(stderr.contains("exact numeric or range"), "{stderr}");
 }
 
 #[test]

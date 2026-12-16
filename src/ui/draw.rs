@@ -1090,7 +1090,7 @@ pub(super) mod tests {
             let mut panel = graph_panel("Service health");
             panel.spec_mut().panel_type = panel_type;
             panel.spec_mut().display.value_mappings = vec![crate::dashboard::panel::ValueMapping {
-                value: 1.0,
+                range: 1.0..=1.0,
                 text: "Healthy".to_string(),
             }];
             panel.data.series = vec![SeriesView {
