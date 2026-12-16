@@ -71,69 +71,91 @@ grafatui --grafana-json dashboard.json
 
 ## Features
 
-- Prometheus range and instant queries with async fetching.
-- Bounded Prometheus responses, retry classification, range-query deduplication, and a bounded result cache.
-- Grafana Classic JSON and V2 Resource JSON/YAML import for graph, timeseries, stat, gauge, bar gauge, table, and heatmap panels, including interactive nested rows and tabs.
-- Template variables, Grafana built-in PromQL variables, legend formatting, thresholds, and grid layout support.
-- Grafana timeseries draw styles for lines, points, bars, area fill, hidden axes, and per-panel grid visibility.
-- Keyboard-first navigation, row/tab/panel search, interactive rows and tabs, fullscreen mode, mouse selection, and value inspection.
-- SVG/PNG export and changed-frame recording bundles.
-- TOML configuration and built-in themes.
-- Read-only external file or command-backed JSONL point annotations with panel targeting, tag filtering, and navigable cluster details.
-- Best-effort terminal restoration and recording finalization on normal quit, errors, Ctrl-C, and Unix SIGTERM/SIGHUP.
+- **Run PromQL queries** directly against Prometheus for a single instant or a time range.
+- **Import Grafana dashboards** and override variables, expand nested rows and switch tabs.
+- **Choose a theme** for time series, stats, gauges, bar gauges, tables and heatmaps.
+- **Inspect metrics** with the keyboard or mouse. Search panels, zoom in and compare values.
+- **Overlay events** from a JSONL file or command to mark deployments and rollbacks on charts.
+- **Export snapshots** as SVG or PNG images, or record changes as a sequence of frames.
+
+## Explore a dashboard
+
+Grafatui reads the layout and queries from your dashboard file. Once you
+have the export, you can work without a connection to Grafana.
+
+If your dashboard defines an `instance` variable, use `--var` to focus on one
+server. This example shows the last hour in the demo’s Dracula theme.
+
+```bash
+grafatui --grafana-json dashboard.json \
+  --var instance=server-01 --range 1h --theme dracula
+```
+
+### Inspect a spike
+
+1. Press `/`, type a panel name and press `Enter` to open it fullscreen.
+2. Press `v` and use `←` and `→` to compare values across series at each point.
+3. Press `v` again to leave inspection mode. Use `[` and `]` to pan through
+   time and `0` to return to live data.
+
+To see whether the spike coincided with a deployment, overlay events from
+a [JSONL file](examples/annotations.jsonl). Use timestamps within the visible
+time range. You can also [read events from a command](https://fedexist.github.io/grafatui/annotations.html).
+
+```bash
+grafatui --grafana-json dashboard.json --annotations-file events.jsonl
+```
+
+### Share what you found
+
+Press `e` to save the current view as an SVG. For a sequence of snapshots,
+press `Ctrl+E` to start recording and press it again to stop. Grafatui saves
+only the frames that change. The [export guide](https://fedexist.github.io/grafatui/exporting-and-recording.html)
+covers PNG output and recording bundles.
+
+## Grafana compatibility
+
+Grafatui supports Classic JSON and a subset of Grafana V2 Resource JSON and
+YAML.
+
+If a panel is missing, check the export for import warnings.
+
+```bash
+grafatui --validate --grafana-json dashboard.json
+```
+
+Validation reports warnings even when the import succeeds. Add `--strict`
+to make warnings fail the check in CI.
+
+For Grafana 13 dashboards with repeated or conditional rows or tabs, try
+**Export as code → Advanced options → Model → Classic** and save as JSON.
+For library panels, enable **Share dashboard with another instance** when
+exporting so the file includes the panel definitions.
+
+See the [import guide](https://fedexist.github.io/grafatui/grafana-dashboard-import.html)
+for export instructions and the [compatibility matrix](https://fedexist.github.io/grafatui/grafana-compatibility.html)
+for supported layouts, variables and panel options.
 
 ## Documentation
 
-- [User guide](https://fedexist.github.io/grafatui/)
-- [Installation](https://fedexist.github.io/grafatui/installation.html)
-- [Quick start](https://fedexist.github.io/grafatui/quick-start.html)
-- [Configuration](https://fedexist.github.io/grafatui/configuration.html)
-- [External annotations](https://fedexist.github.io/grafatui/annotations.html)
-- [Grafana dashboard import](https://fedexist.github.io/grafatui/grafana-dashboard-import.html)
-- [Grafana compatibility matrix](https://fedexist.github.io/grafatui/grafana-compatibility.html)
-- [Examples](examples/README.md)
-
-Rust API documentation is available on [docs.rs](https://docs.rs/grafatui).
-
-## Common Commands
-
-```bash
-# Import a Grafana dashboard
-grafatui --prometheus-url http://localhost:9090 --grafana-json ./dashboard.json
-
-# Override Grafana template variables
-grafatui --grafana-json ./dash.json --var job=node --var instance=server-01
-
-# Use a theme
-grafatui --theme tokyo-night
-
-# Overlay read-only JSONL point events
-grafatui --grafana-json ./dashboard.json --annotations-file ./events.jsonl
-
-# Query read-only annotations through a command provider
-grafatui --grafana-json ./dashboard.json --annotations-command ./target/debug/examples/git_annotation_provider --annotations-command-arg=.
-
-# Generate shell completions or a man page
-grafatui completions zsh
-grafatui man
-```
-
-Grafana 13 users can import an exact `dashboard.grafana.app/v2` JSON or YAML resource
-with recursive `GridLayout`, `RowsLayout`, `TabsLayout`, and `AutoGridLayout`
-containers. AutoGrid supports responsive columns, `fillScreen` row growth, and table content fitting with minimum/maximum heights, row matching, and panel-body scrolling; see the
-[compatibility matrix](docs/grafana-compatibility.md#static-autogrid-sizing)
-for sizing options and deferred features. AutoGrid item repeats and scoped variables are supported. AutoGrid item conditions support scoped variables, query data and time ranges. Library panels and
-row/tab conditional rendering remain unsupported; export **Model: Classic** under **Export as
-code → Advanced options** for those dashboards. See the
-[dashboard import guide](https://fedexist.github.io/grafatui/grafana-dashboard-import.html)
-for the current format requirements.
+- [Keyboard and mouse](https://fedexist.github.io/grafatui/keyboard-and-mouse.html) covers navigation, search and shortcuts.
+- [Configuration](https://fedexist.github.io/grafatui/configuration.html) shows how to save your Prometheus URL, theme and other defaults in TOML.
+- [Example dashboards](examples/README.md) show how to configure area charts, thresholds and heatmaps.
+- [Shell completions and man page](https://fedexist.github.io/grafatui/installation.html#shell-completions) help you look up commands in the terminal.
+- [Troubleshooting](https://fedexist.github.io/grafatui/troubleshooting.html) helps diagnose connection and display problems.
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [DEVELOPMENT.md](DEVELOPMENT.md) for local development notes.
+If a dashboard renders differently than you expect, include your terminal
+dimensions and a small dashboard export in your [bug report](CONTRIBUTING.md#reporting-bugs).
+Remove sensitive details from the export before sharing it.
+
+For code changes, start with the [development guide](DEVELOPMENT.md).
+The [architecture overview](docs/appendix/architecture.md) and
+[Rust API docs](https://docs.rs/grafatui) describe how the project fits together.
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
+Grafatui is licensed under the [Apache License 2.0](LICENSE).
 
 Copyright 2025 Federico D'Ambrosio
