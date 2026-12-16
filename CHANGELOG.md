@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.1.20] - 2026-12-16
+
+### ⛰️  Features
+
+- Apply inclusive Grafana range mappings in declaration order ([d70bef3](https://github.com/fedexist/grafatui/commit/d70bef3376411051e7fa5ad45962a3ebe96c2ee4))
+- Pick dashboard variables and refresh dependent queries ([f8aef31](https://github.com/fedexist/grafatui/commit/f8aef31e96994d9affae0015612e03a2f3cf0104))
+
+### 🐛 Bug Fixes
+
+- Keep recording artifacts out of crate publishing ([5402fe3](https://github.com/fedexist/grafatui/commit/5402fe3bf1c9b21d0f7133cb21c2702fb1328b5d))
+- Preserve Grafana bit, byte and binary unit scales ([af0b8f6](https://github.com/fedexist/grafatui/commit/af0b8f676e4a67592b51fbffa5c0f6659f23e4ec))
+- Refresh variable options while the picker is open ([766dd55](https://github.com/fedexist/grafatui/commit/766dd552f28ca9f86fc9dffb0b27368b7fba06c1))
+
+### 📚 Documentation
+
+- Add Terminal Trove badge and embed a local demo GIF ([2db6b0b](https://github.com/fedexist/grafatui/commit/2db6b0beff1404075332cf2c68145a758e1d47ec))
+- Align roadmap and Grafana compatibility with v0.1.19 ([bf3d776](https://github.com/fedexist/grafatui/commit/bf3d776a6a4d18edd2d5d154acbcfa4b724a6076))
+- Refresh README with theme-aware Grafatui logos and a recorded dashboard demo ([a4a16bb](https://github.com/fedexist/grafatui/commit/a4a16bb3711fcf4751857d1a6226ec6e46199fde))
+- Describe data and duration unit formatting ([160df4e](https://github.com/fedexist/grafatui/commit/160df4e93bf1e5858d6c81d6092beaf23c2bf83e))
+- Mark unit changes as unreleased and explain scaled values ([2534fd8](https://github.com/fedexist/grafatui/commit/2534fd898b6339e3660e05799ccb5482e2a9a2ed))
+- Explain range mapping bounds and precedence ([ecc945b](https://github.com/fedexist/grafatui/commit/ecc945b41f3cd223ebfb11aa22390005305dedde))
+- Explain how Grafatui handles overlapping ranges ([9ac9f06](https://github.com/fedexist/grafatui/commit/9ac9f0647a020f0a7cafd80c532dcaf793eb4081))
+- Explain variable selection, query formatting and refresh ownership ([a78970d](https://github.com/fedexist/grafatui/commit/a78970d57f8e641a53fa5d8a7da557a6ba6737ea))
+- Add the variable picker shortcut to the quick start ([8953c69](https://github.com/fedexist/grafatui/commit/8953c698e97d414ceb909016a8df9670805be018))
+- Walk readers through inspecting a spike and checking Grafana imports ([6899150](https://github.com/fedexist/grafatui/commit/6899150ddafcfe02721b2a2b58045a96cd9a2147))
+- Add a scannable feature list before the dashboard walkthrough ([7fd3a66](https://github.com/fedexist/grafatui/commit/7fd3a661756523950dfd0e893c1e76e43ad657d8))
+- Use action verbs in the feature list ([829ce19](https://github.com/fedexist/grafatui/commit/829ce19b766eaad8d6301cd2552b4595118ef5e9))
+- Organize Grafana compatibility by import outcome and dashboard feature ([7ca7110](https://github.com/fedexist/grafatui/commit/7ca7110ff0023cbbb9bd7603a0c0401efd5ee380))
+
+
 ## [0.1.19] - 2026-12-01
 
 ### ⛰️  Features
