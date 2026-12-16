@@ -69,11 +69,19 @@ grafatui --grafana-json dashboard.json
 
 **No Prometheus instance?** [Try the Docker demo](examples/demo/README.md) with the sample dashboard.
 
+## Features
+
+- **PromQL** — Run instant and range queries directly against Prometheus.
+- **Grafana dashboards** — Load a dashboard file, override variables and navigate nested rows and tabs.
+- **Visualizations** — Choose a built-in theme for time series, stats, gauges, bar gauges, tables and heatmaps.
+- **Interactive inspection** — Search panels, zoom in on a time range and compare values with the keyboard or mouse.
+- **Event overlays** — Mark deployments and rollbacks on charts using a JSONL file or a command.
+- **Snapshots and recordings** — Export SVG or PNG images and record changes as a sequence of frames.
+
 ## Explore a dashboard
 
-Grafatui reads the layout and queries from your Grafana export and fetches
-metrics directly from Prometheus. Over SSH, you only need the dashboard file
-and access to Prometheus.
+Grafatui reads the layout and queries from your dashboard file. Once you
+have the export, you can work without a connection to Grafana.
 
 If your dashboard defines an `instance` variable, use `--var` to focus on one
 server. This example shows the last hour in the demo’s Dracula theme.
@@ -108,8 +116,7 @@ covers PNG output and recording bundles.
 ## Grafana compatibility
 
 Grafatui supports Classic JSON and a subset of Grafana V2 Resource JSON and
-YAML. It renders time series, stats, gauges, bar gauges, tables and heatmaps.
-You can expand nested rows and switch tabs in the terminal.
+YAML.
 
 If a panel is missing, check the export for import warnings.
 
