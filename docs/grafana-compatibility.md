@@ -1,365 +1,195 @@
-# Grafana Dashboard JSON Compatibility
+# Grafana dashboard compatibility
 
-This document provides a comprehensive feature-parity table between the
-[Grafana dashboard JSON models](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/view-dashboard-json-model/)
-and what Grafatui currently supports.
+Grafatui v0.1.19 reads exported dashboard files and queries **Prometheus** directly.
+Start with the file format, then check the panels and queries you use.
 
-> **Snapshot**: Grafatui v0.1.19. The roadmap prioritizes Grafana parity first,
-> then user-visible product value. See the [roadmap](https://github.com/fedexist/grafatui/blob/main/ROADMAP.md) for milestone
-> slices built from this compatibility ladder.
-
-**Legend**:
-- ✅ **Supported** — Fully implemented and working
-- 🔶 **Partial** — Partially implemented or with limitations
-- ❌ **Not Implemented** — Recognized but not yet functional
-- ⛔ **Not Applicable** — Cannot be implemented in a TUI context (e.g., browser-only features)
-
----
-
-## Dashboard Schema Models
-
-Grafatui imports the non-resource Classic JSON model and recursive `GridLayout`,
-`RowsLayout`, `TabsLayout`, and `AutoGridLayout` containers from the V2 Resource JSON model. In Grafana 13, use
-**Export as code → Advanced options → Model: Classic** as the fallback for
-unsupported advanced V2 dashboards. See the
-[dashboard import guide](grafana-dashboard-import.md) for detailed steps.
-
-| Model | Status | Notes |
+| Export | Support | What to check |
 |---|---|---|
-| Classic JSON | ✅ Supported | Accepted by `--grafana-json`; the remaining tables describe support for its fields |
-| V1 Resource JSON | ❌ Not Implemented | The Kubernetes-style `dashboard.grafana.app/v1` resource envelope is not accepted |
-| V2 Resource JSON | 🔶 Partial | Exact `dashboard.grafana.app/v2` resources with recursive grid, row, tab, and AutoGrid layouts are supported |
-| V2 Resource YAML | 🔶 Partial | The same V2 subset, read from `.yaml`/`.yml` files |
+| Classic JSON | Supported | Use a dashboard object with `panels`, without a resource envelope. |
+| V2 Resource JSON or YAML | Partial | Requires `apiVersion: dashboard.grafana.app/v2` and a [supported layout](#v2-layouts). Use `.yaml` or `.yml` for YAML. |
+| V1 Resource JSON | Rejected | Export again as Classic JSON or V2. |
 
-### V2 Resource Subset
+**Jump to** [Panels](#panels) · [Queries](#prometheus-queries) · [Variables](#variables) · [Formatting](#field-formatting) · [V2 layouts](#v2-layouts) · [AutoGrid](#static-autogrid-sizing)
 
-| V2 field or behavior | Status | Notes |
-|---|---|---|
-| Exact `apiVersion: dashboard.grafana.app/v2` | ✅ Supported | Other resource versions are rejected |
-| Grafana 13 **Export as code** and API output | ✅ Supported | Absent or `null` lists and objects (`links`, `transformations`, `options`, `overrides`, `variables`, …) are treated as empty, as Grafana's API serializes them |
-| **Share dashboard with another instance** exports | ✅ Supported | Queries without a `datasource` use the configured Prometheus; cleared query variable selections resolve dynamically |
-| `spec.layout.kind: GridLayout` | ✅ Supported | `GridLayoutItem` coordinates map to Grafatui's fixed 24-column grid |
-| `spec.layout.kind: RowsLayout` | ✅ Supported | Nested grid, row, tab, and AutoGrid children preserve row titles, nesting, collapsed state, and hidden-header transparency |
-| `spec.layout.kind: TabsLayout` | ✅ Supported | Nested grid, row, tab, and AutoGrid children preserve titles and show one active tab per group |
-| `data.spec.queryOptions` `interval`, `maxDataPoints` | ✅ Supported | As for Classic panel `interval` and `maxDataPoints`; a query's `interval` sets its min step |
-| Inline `Panel` elements | ✅ Supported | Supported panel visualization groups map through the Classic-equivalent importer |
-| Prometheus `PanelQuery` queries | ✅ Supported | `prometheus`, `grafana-amazonprometheus-datasource`, and `grafana-azureprometheus-datasource` query groups are imported; other datasources emit import diagnostics and are skipped |
-| `RowsLayoutRow.spec.fillScreen` | ⛔ Not Applicable | Accepted and ignored; terminal rows size to their content |
-| Top-level `spec.variables` | 🔶 Partial | Supported variable kinds map to Grafatui variables; unsupported kinds emit diagnostics |
-| `spec.variables[].spec.refresh` | ✅ Supported | `never`, `onDashboardLoad`, and `onTimeRangeChanged` control initial and manual/time-range resolution |
-| `spec.timeSettings.autoRefresh` | ✅ Supported | Used as the dashboard refresh interval |
-| `vizConfig.spec.fieldConfig` | 🔶 Partial | The supported Classic-equivalent field configuration subset applies |
-| `AutoGridLayout` | ✅ Supported | Ordered panels at root or inside rows/tabs; responsive columns, fillScreen, table content fitting, minimum/maximum heights and row matching share TUI, hit-test, scroll, and export geometry; repeats and conditional visibility use scoped variables |
-| Repeated grid items and row repeat | ❌ Not Implemented | Rejected as fatal import errors |
-| Row/tab local variables | 🔶 Partial | Supported variable kinds retain scopes for descendant panel queries, AutoGrid repeats and predicates; a newly visible scope resolves its variables once |
-| AutoGrid item conditional rendering | ✅ Supported | Variable, query-data and time-range conditions; AND/OR and show/hide composition |
-| Row/tab conditional rendering | ❌ Not Implemented | Deferred V2 feature |
-| `LibraryPanel` elements | ❌ Not Implemented | Exports reference library panels by uid only; they are skipped with a diagnostic. Export with **Share dashboard with another instance** enabled to inline them |
+## Check an export
 
-### Static AutoGrid sizing
-
-Stages 1–3 support `AutoGridLayoutItem` panel references in source order, including
-empty groups, collapsed rows, and inactive tabs. Column counts respond to the
-available terminal width. Resizing preserves panel selection and adjusts scroll
-to keep it reachable. SVG/PNG snapshots and recordings use the same layout.
-
-| AutoGrid setting | Supported behavior |
-|---|---|
-| `maxColumnCount` | Default 3; finite values at least 1; fractions round down and emit `autogrid_column_limit_rounded` (rejected by `--strict`) |
-| `columnWidthMode` | `narrow`, `standard`, `wide`, or `custom`; default `standard` |
-| `columnWidth` | Positive finite pixels required for `custom`; rounds upward to cells |
-| `rowHeightMode` | `short`, `standard`, `tall`, or `custom`; default `standard` |
-| `rowHeight` | Positive finite pixels required for `custom`; rounds upward to cells |
-| `matchRowHeights` | Boolean; default true stretches siblings to their row track; false retains each panel contribution, leaving unused gaps |
-| `fillScreen` | Boolean; default false. True grows rows to fill their containing content viewport, preserving baseline minimum heights |
-| Layout/item `fitContent` | Boolean; layout default false, item omission inherits layout, explicit true/false overrides it. Tables fit visible rows or wrapped errors; other renderers retain baseline height |
-| `minHeightMode`, `minHeight` | Omission inherits row height; `none` removes the floor; `short`/`standard`/`tall` use 10/18/29 cells; `custom` requires positive finite pixels rounded upward |
-| `maxHeightMode`, `maxHeight` | Omitted/`unlimited` has no cap; `short`/`standard`/`tall` use 10/18/29 cells; `custom` requires positive finite pixels rounded upward. Only custom consumes `maxHeight` |
-| Item `repeat`, `conditionalRendering` | Selected-value repeats and scoped variable, data, and time-range conditions; detailed below |
-| Unknown settings | Emit `unsupported_autogrid_setting`; `--strict` rejects the warning |
-
-The logical scale is 10 pixels per column and 18 pixels per row, shared with
-exports. Width presets become 20/45/77 columns; height presets become 10/18/29
-rows. Panels use the widest fitting column count, capped by `maxColumnCount`
-and item count, with at least one column. Remainder cells go to earlier columns.
-These are terminal adaptations; panel dimensions do not scale with font size.
-
-Run [the static example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid.json) with:
+Run this before opening a dashboard to see which parts Grafatui can import.
 
 ```sh
-grafatui --grafana-json examples/dashboards/grafana_v2_autogrid.json \
-  --prometheus-url http://localhost:9090
+grafatui --validate --grafana-json dashboard.json
 ```
 
-With `fillScreen: true`, extra height is shared across row tracks, with remainder
-cells assigned to earlier rows. Each visible row header or tab bar deducts one
-cell from its child viewport; hidden row headers deduct nothing. Minimum row
-heights can overflow and scroll. Scrolling and preceding siblings do not change
-the allocation; following siblings begin after the filled grid's full extent.
-Empty grids consume no height. This setting does not enter single-panel fullscreen.
+| Result | What to do |
+|---|---|
+| Import fails | Check the resource version and layout. For unsupported V2 features, try **Export as code → Advanced options → Model → Classic** in Grafana 13 and save as JSON. |
+| Import succeeds with warnings | Read the field paths in the diagnostics. Grafatui can skip a panel or query, or use a default for an unsupported option. Add `--strict` to fail on warnings in CI. |
+| A library panel is missing | A `LibraryPanel` reference contains only a UID. Enable **Share dashboard with another instance** when exporting to include the panel definition. |
+| A panel has no data | Check the Prometheus URL, time range and variable values. See [Troubleshooting](troubleshooting.md). |
 
-Run [the fill-screen example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_fill_screen.json)
-with the same command, substituting its filename.
-
-Table fitting counts only visible series, preserving existing ordering, value
-formatting, threshold colors and single-row cell clipping. A nonempty table needs
-N + 4 cells for N rows, its column header, margin and borders; an empty table
-needs 3. Widths with no body space need only borders. Unsupported renderers
-(graph, unknown, stat, gauge, bar gauge, heatmap), including their errors, retain the baseline. Table errors fit their wrapped body lines plus two border cells.
-A missing minimum inherits `rowHeight`; supplied dimensions are validated even
-when their mode does not consume them. Fixed panels still contribute their full
-baseline to prevent overlap beside shorter fitted tables.
-
-With fitting, row tracks follow the tallest contribution. `fillScreen` distributes
-only extra height above those tracks and keeps a baseline track floor.
-`matchRowHeights: false` keeps individual heights even in filled grids; unused
-gaps have no click target. This setting now also prevents fixed panels from
-stretching during fill growth. Dashboard scrolling reveals lower fitted table
-rows while keeping the clipped panel title and table header visible. Refreshes
-reconcile focus and scroll after table data grows or shrinks. SVG/PNG and
-recordings use the same row window and logical 18-pixel spacing.
-
-Run [the content-fit example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_content_fit.json)
-with the same command, substituting its filename.
-
-Maximum heights bound fitting panels, including after row matching and fill
-stretch a track. The minimum wins when it exceeds the maximum. Ordinary panels
-keep their baseline sizing. To use a short cap below the standard row height,
-set `minHeightMode: none`, as in [the bounded example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_bounded.json).
-
-Capped fitting tables have independent body offsets. `Ctrl+Up`/`Ctrl+Down`
-scroll one row, `Ctrl+PgUp`/`Ctrl+PgDn` page, and `Ctrl+Home`/`Ctrl+End` reach
-the first/last window. Borders and table headers stay fixed; error bodies use
-the same controls and wrapped lines in TUI, SVG/PNG and recordings. Only the
-selected overflowing body owns unmodified wheel input; headers, borders, gaps,
-other panels and `Shift+wheel` keep dashboard scrolling. Search and annotation
-modals retain their controls.
-
-Fullscreen bypasses the cap and uses its visible body capacity, including when
-a tiny cap cannot fit data. The same offset is clamped on entry/exit, resize,
-data or visibility changes. Changing errors and error recovery reset it; row
-collapse and inactive tabs retain offsets until reactivation. Ordinary and
-unlimited-fit fullscreen keep their existing presentation.
-
-AutoGrid layout semantics are supported for Grafatui's panel renderers and data
-sources. Selected variable lists retain source order and labels; All repeats
-concrete options instead of a query regex. Containing row/tab declarations
-shadow dashboard values, and each repeated panel has its own binding. Surviving
-instances retain data, focus and body scroll when selections change.
-
-Item conditions support all four variable operators, query-data presence and
-range duration with AND/OR and show/hide composition. Pending results are omitted;
-a group without known results remains visible. Invalid regexes return true as in
-Grafana; invalid intervals remain pending. Month/year intervals use fixed 30/365
-day durations; the upstream condition rejects milliseconds and truncates a decimal
-interval count before applying its unit. Hidden data-dependent instances continue
-refreshing while their containing row/tab is active. Variable/time-hidden items
-without a data predicate skip queries. Hidden items reserve no grid cells.
-
-Run [the dynamic example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_dynamic.json)
-against Prometheus to repeat `up` tables for the selected instances. Zooming beyond
-one hour hides those tables through the range condition. Repeated rows/tabs and
-their conditional settings, library panels and transformations remain separate
-compatibility work.
-
-Unsupported settings fail during import, including inside inactive tabs and
-collapsed rows.
-
-V2 resources are accepted as JSON or YAML. Use a Classic export for any advanced
-V2 dashboard outside this grid, rows, tabs, and AutoGrid subset.
-
----
-
-## Dashboard-Level Properties
-
-| JSON Field | Status | Notes |
-|---|---|---|
-| `title` | ✅ Supported | Displayed in the title bar |
-| `uid` | ❌ Not Implemented | Not used (not needed for local JSON import) |
-| `id` | ❌ Not Implemented | Not used |
-| `version` | ❌ Not Implemented | Not used |
-| `tags` | ❌ Not Implemented | Ignored |
-| `timezone` | ❌ Not Implemented | All timestamps displayed in UTC |
-| `editable` | ⛔ Not Applicable | Grafatui is read-only |
-| `style` | ⛔ Not Applicable | TUI has its own theme system |
-| `schemaVersion` | ❌ Not Implemented | Not validated |
-| `refresh` | ✅ Supported | Used as the default data refresh interval; overridden by config or `--refresh-rate` |
-| `time` | ❌ Not Implemented | Uses `--range` CLI option instead |
-| `time.from` / `time.to` | ❌ Not Implemented | Uses `--range` CLI option instead |
-| `fiscalYearStartMonth` | ⛔ Not Applicable | |
-| `liveNow` | ❌ Not Implemented | Uses `0` key to reset to live instead |
-| `weekStart` | ⛔ Not Applicable | |
-
----
+Use `--format json` for machine-readable diagnostics. Some display settings
+are ignored silently, so a clean check does not guarantee a visual match.
+See the [import guide](grafana-dashboard-import.md) for export instructions.
 
 ## Panels
 
-### Panel Types
-
-| Panel Type | Status | Notes |
+| Grafana type | Terminal view | Default query |
 |---|---|---|
-| `graph` (legacy) | ✅ Supported | Rendered as a line chart (Braille markers) |
-| `timeseries` | ✅ Supported | Mapped to graph renderer |
-| `stat` | ✅ Supported | Big value + sparkline |
-| `gauge` | ✅ Supported | Horizontal gauge bar |
-| `bargauge` | ✅ Supported | Vertical bar chart |
-| `table` | ✅ Supported | Two-column table (Series, Value) |
-| `heatmap` | ✅ Supported | Character-based block heatmap |
-| `row` | ✅ Supported | Headers, nested rows, and collapsed state are rendered and interactive |
-| `text` | ❌ Not Implemented | Skipped during import |
-| `dashlist` | ❌ Not Implemented | Skipped during import |
-| `alertlist` | ❌ Not Implemented | Skipped during import |
-| `news` | ⛔ Not Applicable | |
-| `annolist` | ❌ Not Implemented | |
-| `barchart` | ❌ Not Implemented | Skipped (distinct from `bargauge`) |
-| `candlestick` | ❌ Not Implemented | |
-| `canvas` | ⛔ Not Applicable | Interactive canvas not feasible in TUI |
-| `datagrid` | ❌ Not Implemented | |
-| `debug` | ⛔ Not Applicable | |
-| `geomap` | ⛔ Not Applicable | Map visualization not feasible in TUI |
-| `histogram` | ❌ Not Implemented | |
-| `logs` | ❌ Not Implemented | |
-| `nodeGraph` | ⛔ Not Applicable | |
-| `piechart` | ❌ Not Implemented | |
-| `state-timeline` | ❌ Not Implemented | |
-| `status-history` | ❌ Not Implemented | |
-| `trend` | ❌ Not Implemented | |
-| `xychart` | ❌ Not Implemented | |
+| `graph`, `timeseries` | Line chart with Braille markers. See [graph styles](#graph-styles). | Range |
+| `stat` | Value and sparkline | Range |
+| `gauge` | Horizontal gauge | Instant |
+| `bargauge` | Vertical bars | Instant |
+| `table` | Two columns, **Series** and **Value** | Instant |
+| `heatmap` | Colored character blocks | Range |
 
-### Graph & Timeseries Parity
+An explicit target `instant` setting takes precedence. A supported
+[summary calculation](#summary-calculations) can also change the default.
 
-| Feature | JSON Field | Behavior | Grafana | Grafatui |
-|---|---|---|---|---|
-| **Draw styles** | `fieldConfig.defaults.custom.drawStyle` | Line, points, and bars map to terminal graph styles | 🟡 | ✅ |
-| **Point display** | `fieldConfig.defaults.custom.showPoints` | `always` overlays visible point markers; `never` suppresses area/line point markers | 🟡 | 🔶 |
-| **Area fill** | `fieldConfig.defaults.custom.fillOpacity` | Nonzero fill opacity renders terminal/SVG area fill behind the line | 🟡 | 🔶 |
-| **Stacking** | `fieldConfig.defaults.custom.stacking` | Parsed and retained; non-off modes render non-stacked in this slice | 🟡 | 🔶 |
-| **Axis placement** | `fieldConfig.defaults.custom.axisPlacement` | `hidden` suppresses y-axis labels; left/right map to the terminal y-axis | 🟡 | 🔶 |
-| **Axis grid** | `fieldConfig.defaults.custom.axisGridShow` | Controls per-panel autogrid guide lines | 🟡 | ✅ |
-| **Threshold style** | `fieldConfig.defaults.custom.thresholdsStyle` | Dashed/line style is parsed for graph threshold rendering | 🟡 | 🔶 |
+Grafatui shows the panel `title` in the border. Classic `gridPos` uses
+`x`, `y`, `w` and `h` on a 24-column grid. Nested `row` panels keep their
+titles and initial `collapsed` state. Expand a row to include its children
+in navigation, search, refresh and export.
 
-### Panel Common Fields
+<details>
+<summary>Skipped panel types and ignored panel settings</summary>
 
-| JSON Field | Status | Notes |
+Unsupported panel types produce a `skipped_panel` diagnostic. In particular,
+`barchart` and `histogram` are different from `bargauge`.
+
+Other unsupported types include `text`, `dashlist`, `alertlist`, `news`,
+`annolist`, `candlestick`, `canvas`, `datagrid`, `debug`, `geomap`, `logs`,
+`nodeGraph`, `piechart`, `state-timeline`, `status-history`, `trend` and `xychart`.
+
+Grafatui ignores panel `id`, `description`, `transparent` and `links`.
+Classic panel repeats (`repeat`, `repeatDirection`, `maxPerRow`) are unsupported.
+V2 supports [repeats on AutoGrid items](#repeats-and-visibility).
+
+</details>
+
+### Graph styles
+
+These settings live under `fieldConfig.defaults.custom`. They apply to the
+terminal and exported charts.
+
+| Setting | Grafatui behavior |
+|---|---|
+| `drawStyle` | Lines, points or bars. |
+| `showPoints` | `always` adds point markers. `never` hides markers on lines and filled areas. |
+| `fillOpacity` | Any positive value enables area fill behind a line. The terminal does not reproduce exact opacity levels. |
+| `stacking` | Grafatui reads the setting but draws series unstacked. |
+| `axisPlacement` | `hidden` hides Y-axis labels. Left and right both use the terminal’s single Y-axis. |
+| `axisGridShow` | Toggles guide lines for this panel. This is independent of the AutoGrid layout. |
+| `thresholdsStyle.mode` | Supports line and dashed styles. `--threshold-marker` controls the glyph. |
+
+The scale is linear. `scaleDistribution`, `axisLabel`, `lineWidth` and
+`pointSize` do not change the chart.
+
+### Summary calculations
+
+Stat, gauge and bar gauge panels support one `options.reduceOptions.calcs`
+calculation per series over raw range samples. Choose `last`, `lastNotNull`,
+`min`, `max`, `mean` or `sum` (Grafana’s **Total**). An empty list means `last`.
+
+Leave `fields` empty or omit it. Multiple calculations, unknown calculations,
+field filters and `values: true` produce a warning and keep the default
+selection. With `values: false`, `limit` has no effect.
+
+Grafatui uses its own bottom legend, inspection cursor and stat sparkline.
+It ignores `options.legend` (including `displayMode`, `placement` and `calcs`),
+`tooltip`, `orientation`, `textMode`, `colorMode` and `graphMode`.
+
+## Prometheus queries
+
+All queries use the configured Prometheus endpoint. Grafatui cannot route
+individual panels to different servers or query mixed sources, Loki, InfluxDB
+or Elasticsearch.
+
+| Target setting | Behavior |
+|---|---|
+| `targets[].expr` | Each visible target supplies a PromQL expression. A panel can have multiple targets. |
+| `legendFormat` | Use `{{instance}}` or another label name in the legend. |
+| `hide` | Hidden targets are skipped. |
+| `instant` | `true` uses `query`. `false` uses `query_range`. If omitted, see [panel defaults](#panels). |
+| `interval` | Sets the minimum step for this target in automatic mode, overriding the panel interval. |
+
+Classic target fields `refId`, `datasource`, `intervalFactor`, `format`,
+`exemplar` and `editorMode` do not change query execution. Results are
+treated as time series.
+
+V2 `PanelQuery` accepts `prometheus`, `grafana-amazonprometheus-datasource`
+and `grafana-azureprometheus-datasource` query groups. Other data sources
+produce a diagnostic and the query is skipped. Exports without a datasource
+use the configured Prometheus server.
+
+### Time range and refresh
+
+- Set `--range` instead of relying on dashboard `time.from` and `time.to`.
+  All panels share the range. Grafatui silently ignores `timeFrom`, `timeShift`
+  and `hideTimeOverride`. Times display in UTC. Press `0` to return to live data.
+- Classic `refresh` and V2 `spec.timeSettings.autoRefresh` set the default
+  refresh interval. Configuration or `--refresh-rate` overrides it.
+- Classic panel `interval` and `maxDataPoints` correspond to V2
+  `data.spec.queryOptions.interval` and `maxDataPoints`. Intervals accept
+  variables and a leading `>`. Invalid intervals produce a diagnostic.
+
+### PromQL special variables
+
+| Expression | Value |
+|---|---|
+| `$__range`, `$__range_s`, `$__range_ms` | Current range as a duration, seconds or milliseconds. |
+| `$__interval`, `$__interval_ms` | Actual query step as a duration or milliseconds. |
+| `$__rate_interval`, `$__rate_interval_ms` | `max($__interval + scrape interval, 4 × scrape interval)` as a duration or milliseconds. |
+
+Automatic resolution divides the range by `maxDataPoints` (default 1000),
+rounds to a Grafana interval and applies the target or panel minimum
+(default 5s). The step grows if needed to stay within 11,000 points per series.
+An imported minimum also supplies the scrape interval for rate calculations.
+
+An explicit `--step` or TOML `step` always wins. In that case, or when there
+is no imported minimum, rate calculations use `--scrape-interval` (default 15s).
+See [query resolution](configuration.md#query-resolution).
+
+## Variables
+
+Use `$name` or `${name}` in PromQL. Set values with `--var name=value` or
+TOML `vars`. Format modifiers such as `:regex`, `:pipe`, `:csv`, `:json`
+and `:queryparam` are unsupported.
+
+| Variable setting | Behavior |
+|---|---|
+| Classic `templating.list` and V2 `spec.variables` | Grafatui reads supported declarations by name. Unsupported V2 kinds produce diagnostics. |
+| `current.value`, `current.text` | Use the saved value, falling back to its text. Query variables with cleared selections can resolve dynamically. |
+| `$__all` | Substitute `allValue` or `.*` in queries. AutoGrid repeats use individual options. |
+| `query`, `definition`, `regex` | Resolve `label_values(...)` and `query_result(...)` before panel queries. Use `definition` as a fallback and filter results with `regex`. |
+
+`label_values` uses the Prometheus labels API with the active time window
+and optional `match[]` selector. `query_result` uses an instant query.
+Dependent variables resolve in declaration order.
+
+| Classic `refresh` | V2 `refresh` | When variables resolve |
 |---|---|---|
-| `title` | ✅ Supported | Displayed as the panel border title |
-| `type` | ✅ Supported | Used to select the renderer |
-| `gridPos` | ✅ Supported | 24-column grid layout fully supported |
-| `gridPos.x` | ✅ Supported | |
-| `gridPos.y` | ✅ Supported | |
-| `gridPos.w` | ✅ Supported | |
-| `gridPos.h` | ✅ Supported | |
-| `id` | ❌ Not Implemented | Not used |
-| `description` | ❌ Not Implemented | Not displayed |
-| `timeFrom` / `timeShift` / `hideTimeOverride` | ❌ Not Implemented | Ignored without a diagnostic; panels use the dashboard range |
-| `interval` | ✅ Supported | Panel min interval, including `>` prefixes and variables; invalid values emit a diagnostic. See [query resolution](configuration.md#query-resolution) |
-| `maxDataPoints` | ✅ Supported | Sets how many steps a range query divides the time range into; defaults to 1000 |
-| `transparent` | ⛔ Not Applicable | TUI panels always have borders |
-| `links` | ⛔ Not Applicable | No browser navigation |
-| `repeat` | ❌ Not Implemented | Template repeat not supported |
-| `repeatDirection` | ❌ Not Implemented | |
-| `maxPerRow` | ❌ Not Implemented | |
-| `collapsed` (row) | ✅ Supported | Initial collapsed state is preserved and interactive |
-| `panels` (nested in row) | ✅ Supported | Nested panels and rows retain their hierarchy |
+| `0` | `never` | Keep the saved value. |
+| `1` | `onDashboardLoad` | Once on load. |
+| `2` | `onTimeRangeChanged` | On load, manual refresh, zoom, pan and reset. |
 
----
+Periodic panel refreshes do not rerun resolved variables. Grafatui keeps
+the previous selection if a refresh fails. There is no interactive variable
+picker in v0.1.19. Classic `multi`, `includeAll`, `options`, `sort`, `hide`
+and variable-specific `datasource` settings do not provide Grafana’s selection UI.
 
-## Targets (Queries)
+## Field formatting
 
-| JSON Field | Status | Notes |
-|---|---|---|
-| `targets` (array) | ✅ Supported | Multiple targets per panel supported |
-| `targets[].expr` | ✅ Supported | PromQL expression |
-| `targets[].legendFormat` | ✅ Supported | `{{label}}` syntax for legend formatting |
-| `targets[].refId` | ❌ Not Implemented | Not used |
-| `targets[].datasource` | ❌ Not Implemented | Only Prometheus datasource is supported |
-| `targets[].interval` | ✅ Supported | Per-query min step; overrides the panel `interval` |
-| `targets[].intervalFactor` | ❌ Not Implemented | |
-| `targets[].instant` | ✅ Supported | Uses Prometheus instant `query` when true; Gauge, BarGauge, and Table default to instant |
-| `targets[].format` | ❌ Not Implemented | Always treated as time_series |
-| `targets[].hide` | ✅ Supported | Hidden targets are skipped during import |
-| `targets[].exemplar` | ❌ Not Implemented | |
-| `targets[].editorMode` | ⛔ Not Applicable | UI-only setting |
+Classic `fieldConfig.defaults` and V2 `vizConfig.spec.fieldConfig.defaults`
+share these settings. Field overrides are unsupported.
 
-### PromQL Special Variables
-
-| Variable | Status | Notes |
-|---|---|---|
-| `$__rate_interval` | ✅ Supported | `max($__interval + scrape interval, 4 × scrape interval)`, as in Grafana; the scrape interval is the query's min interval or `--scrape-interval` (default 15s) |
-| `$__rate_interval_ms` | ✅ Supported | Millisecond form of `$__rate_interval` |
-| `$__interval` | ✅ Supported | The exact configured `step`/`--step`, or, when absent, the range divided by `maxDataPoints` (default 1000), rounded as Grafana does, no finer than the imported/default min interval, and within Prometheus's 11,000-point limit |
-| `$__interval_ms` | ✅ Supported | Millisecond form of `$__interval` |
-| `$__range` | ✅ Supported | Current dashboard time range |
-| `$__range_s` | ✅ Supported | Current dashboard time range in seconds |
-| `$__range_ms` | ✅ Supported | Current dashboard time range in milliseconds |
-
----
-
-## Templating (Variables)
-
-| JSON Field | Status | Notes |
-|---|---|---|
-| `templating.list` | ✅ Supported | Variables extracted from dashboard |
-| `templating.list[].name` | ✅ Supported | Used as `$var` or `${var}` in queries |
-| `templating.list[].current.value` | ✅ Supported | Used as default value |
-| `templating.list[].current.text` | 🔶 Partial | Used as fallback if `value` is missing |
-| `templating.list[].allValue` | ✅ Supported | Used when value is `$__all`, falls back to `.*` |
-| `templating.list[].type` | 🔶 Partial | `query` variables are resolved for Prometheus |
-| `templating.list[].query` | 🔶 Partial | Supports Prometheus `label_values(...)` and `query_result(...)` |
-| `templating.list[].definition` | 🔶 Partial | Used as a fallback query expression for dynamic query variables |
-| `templating.list[].datasource` | ❌ Not Implemented | |
-| `templating.list[].regex` | 🔶 Partial | Applied to dynamic query variable results |
-| `templating.list[].sort` | ❌ Not Implemented | |
-| `templating.list[].multi` | ❌ Not Implemented | Multi-value selection not supported |
-| `templating.list[].includeAll` | ❌ Not Implemented | |
-| `templating.list[].refresh` | ✅ Supported | `0` keeps a saved value, `1` resolves on load, and `2` also resolves on manual/time-range changes; periodic panel refreshes do not re-run variables |
-| `templating.list[].options` | ❌ Not Implemented | No dropdown/picker UI |
-| `templating.list[].hide` | ❌ Not Implemented | |
-| CLI `--var KEY=VALUE` override | ✅ Supported | Overrides dashboard defaults from command line |
-| Config file `vars` override | ✅ Supported | Overrides via TOML config |
-
-### Variable Substitution
-
-| Pattern | Status | Notes |
-|---|---|---|
-| `$varname` | ✅ Supported | Simple substitution |
-| `${varname}` | ✅ Supported | Braced substitution |
-| `${varname:regex}` | ❌ Not Implemented | Format modifiers not supported |
-| `${varname:pipe}` | ❌ Not Implemented | |
-| `${varname:csv}` | ❌ Not Implemented | |
-| `${varname:json}` | ❌ Not Implemented | |
-| `${varname:queryparam}` | ❌ Not Implemented | |
-| `$__all` | ✅ Supported | Replaced with `allValue` or `.*` |
-
----
-
-## Field Configuration (`fieldConfig`)
-
-Classic and V2 dashboards share support for thresholds, min/max bounds,
-selected formatting and graph settings, exact numeric value mappings, and
-display-name templates. Field overrides remain unsupported.
-
-| JSON Field | Status | Notes |
-|---|---|---|
-| `fieldConfig` | 🔶 Partial | Parsed for supported defaults/custom fields below |
-| `fieldConfig.defaults` | 🔶 Partial | Parsed for min/max, thresholds, and selected custom fields |
-| `fieldConfig.defaults.unit` | 🔶 Partial | Common units such as bytes, bits, seconds, milliseconds, percent, percentunit, ops, request rate, and byte rate are formatted; unknown units use compact SI formatting. Both `bps` and `Bps` currently display bytes per second |
-| `fieldConfig.defaults.min` | ✅ Supported | Used for Graph y-axis lower bounds, percentage thresholds, and Gauge limits |
-| `fieldConfig.defaults.max` | ✅ Supported | Used for Graph y-axis upper bounds, gauge scaling, and threshold boundaries |
-| `fieldConfig.defaults.decimals` | ✅ Supported | Controls numeric precision in panel values, graph axes, legends, and exports |
-| `fieldConfig.defaults.color` | ❌ Not Implemented | Uses theme palette instead |
-| `fieldConfig.defaults.mappings` | 🔶 Partial | Exact numeric `value` mappings render mapped text in Stat, Gauge, BarGauge, Table, graph legends, and exports; range, regex, special-value, and mapping-color behavior is not implemented, and unsupported mapping kinds produce import diagnostics |
-| `fieldConfig.defaults.noValue` | 🔶 Partial | Used for null Stat/Gauge/Table values and exports; empty panels still show Grafatui's `No data` state |
-| `fieldConfig.defaults.displayName` | 🔶 Partial | Literal text and selected [display-name expressions](#display-names) change labels in the TUI and exports without changing series identity |
-| `fieldConfig.defaults.custom` | 🔶 Partial | Used for graph draw style, fill/points, axis placement, stacking metadata, threshold style, and axis grid visibility |
-| `fieldConfig.defaults.custom.lineWidth` | ❌ Not Implemented | TUI limitation |
-| `fieldConfig.defaults.custom.fillOpacity` | 🔶 Partial | Nonzero values enable terminal/SVG area fill; exact browser opacity is approximated |
-| `fieldConfig.defaults.custom.pointSize` | ⛔ Not Applicable | TUI points use fixed terminal-cell markers |
-| `fieldConfig.defaults.custom.axisLabel` | ❌ Not Implemented | |
-| `fieldConfig.defaults.custom.axisGridShow` | ✅ Supported | Controls per-panel autogrid guide lines for graph/time-series panels |
-| `fieldConfig.defaults.custom.thresholdsStyle` | 🔶 Partial | `mode` is parsed for threshold rendering; glyph style is also controlled by Grafatui's marker setting |
-| `fieldConfig.defaults.custom.scaleDistribution` | ❌ Not Implemented | Always linear |
-| `fieldConfig.overrides` | ❌ Not Implemented | |
+| Setting | Behavior |
+|---|---|
+| `min`, `max` | Set graph bounds, gauge limits and the range for percentage thresholds. |
+| `unit` | Common byte, bit, time, percent, operations, request and byte rates are formatted. Both `bps` and `Bps` display bytes per second. Unknown units use compact SI notation. |
+| `decimals` | Controls precision in values, axes, legends and exports. |
+| `mappings` | Exact numeric `value` mappings change text in stats, gauges, bar gauges, tables, graph legends and exports. Other mapping kinds warn. Mapping colors are ignored. |
+| `noValue` | Replaces null stat, gauge and table values. Empty panels still show `No data`. |
+| `color` | Grafatui uses the theme palette. |
+| `displayName` | Literal text or a supported expression changes the label in the terminal and exports without changing series identity. |
 
 ### Display names
 
@@ -381,146 +211,160 @@ template.
 
 ### Thresholds
 
-| JSON Field | Status | Notes |
+`thresholds.mode` accepts `absolute` or `percentage`. Each entry in
+`thresholds.steps` pairs a numeric `value` with a named or hex `color`
+such as `green` or `#FF0000`. Thresholds draw limit lines on graphs and
+change the colors of stats, gauges and bar gauges.
+
+## V2 layouts
+
+V2 layouts can nest inside rows and tabs. Grafatui checks the whole layout
+at import time, including collapsed rows and inactive tabs. A fatal layout
+error in a hidden panel can prevent the dashboard from opening.
+
+| `spec.layout.kind` | Supported behavior | Limits |
 |---|---|---|
-| `fieldConfig.defaults.thresholds` | ✅ Supported | Applied to Graph limit lines and dynamic coloring for Stat, Gauge & BarGauge |
-| `fieldConfig.defaults.thresholds.mode` | ✅ Supported | (`absolute` / `percentage`) |
-| `fieldConfig.defaults.thresholds.steps` | ✅ Supported | |
-| `fieldConfig.defaults.thresholds.steps[].value` | ✅ Supported | Evaluated mathematically against metric values |
-| `fieldConfig.defaults.thresholds.steps[].color` | ✅ Supported | Maps keywords (e.g., `green`) and hex codes (e.g., `#FF0000`) |
+| `GridLayout` | `GridLayoutItem` coordinates map to a fixed 24-column grid. | Repeated grid items fail import. |
+| `RowsLayout` | Preserves titles, nesting and collapsed state. Hidden headers take no space. | Row `fillScreen` is ignored. Repeats and row conditions fail import. |
+| `TabsLayout` | Shows one active tab per group with its title. | Repeats and tab conditions fail import. |
+| `AutoGridLayout` | Arranges panels in source order and adapts to terminal width. | Only AutoGrid items support repeats and conditions. |
 
----
+Inline `Panel` elements use the same [panel types](#panels) as Classic.
+Missing or `null` lists and objects in Grafana 13 exports, including `links`,
+`transformations`, `options`, `overrides` and `variables`, count as empty.
 
-## Panel Options (`options`)
+### Static AutoGrid sizing
 
-Panel-specific `options` are not parsed yet. Grafatui currently applies its own
-compact TUI defaults for legends, stat sparklines, gauges, and inspect-mode
-tooltips.
+Grafatui fits as many columns as the terminal allows, up to the item count
+and `maxColumnCount`. Resizing keeps the selected panel within reach.
+The terminal, mouse hit areas, snapshots and recordings share the same layout.
 
-| JSON Field | Status | Notes |
+Try the [basic grid](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid.json)
+from the repository root with Prometheus running locally.
+
+```sh
+grafatui --grafana-json examples/dashboards/grafana_v2_autogrid.json \
+  --prometheus-url http://localhost:9090
+```
+
+| To change | Set | Default |
 |---|---|---|
-| `options` | 🔶 Partial | Graph presentation and Stat/Gauge/BarGauge reduction subsets are imported |
-| `options.legend` | ❌ Not Implemented | Grafatui uses its own compact legend |
-| `options.legend.displayMode` | ❌ Not Implemented | Always shows inline legend |
-| `options.legend.placement` | ❌ Not Implemented | Always bottom |
-| `options.legend.calcs` | ❌ Not Implemented | No calculated legend values (min/max/avg) |
-| `options.tooltip` | ❌ Not Implemented | Inspect mode serves as tooltip substitute |
-| `options.tooltip.mode` | ❌ Not Implemented | |
-| `options.orientation` | ❌ Not Implemented | |
-| `options.reduceOptions` | 🔶 Partial | Classic and V2 Stat/Gauge/BarGauge support one calculation per series over raw range samples; an explicit target `instant` setting still wins. Unsupported settings warn and retain default selection. |
-| `options.reduceOptions.calcs` | 🔶 Partial | `last`, `lastNotNull`, `min`, `max`, `mean`, and `sum` (Total); empty list defaults to `last`. Multiple or unknown calculations are unsupported. |
-| `options.reduceOptions.fields` | 🔶 Partial | Only omitted or empty selection; nonempty field filters and `values: true` are unsupported. `limit` has no effect when `values` is false. |
-| `options.textMode` | ❌ Not Implemented | |
-| `options.colorMode` | ❌ Not Implemented | |
-| `options.graphMode` | ❌ Not Implemented | Stat always shows sparkline |
+| Column limit | `maxColumnCount` | 3 |
+| Column width | `columnWidthMode` and optional `columnWidth` | `standard` |
+| Row height | `rowHeightMode` and optional `rowHeight` | `standard` |
+| Equal heights within a row | `matchRowHeights` | `true` |
+| Expand rows to fill the viewport | `fillScreen` | `false` |
+| Fit tables to visible data | `fitContent` on the layout or item | `false` on the layout. Items inherit unless explicitly set. |
+| Minimum fitted height | `minHeightMode`, `minHeight` | Inherit row height. Use `none` to remove the minimum. |
+| Maximum fitted height | `maxHeightMode`, `maxHeight` | `unlimited` |
 
----
+<details>
+<summary>Presets, custom dimensions and validation</summary>
 
-## Annotations
+- Widths `narrow`, `standard` and `wide` correspond to 20, 45 and 77 columns.
+  Heights `short`, `standard` and `tall` correspond to 10, 18 and 29 rows.
+- A `custom` mode requires a positive finite pixel value. Grafatui rounds
+  up using 10 pixels per column and 18 per row, regardless of terminal font.
+  Supplied dimensions are validated even when their mode ignores them.
+- `maxColumnCount` must be finite and at least 1. Fractions round down with
+  `autogrid_column_limit_rounded`. Unknown settings produce
+  `unsupported_autogrid_setting`. Both warnings fail `--strict` validation.
+- A nonempty grid always has at least one column. Earlier columns receive
+  leftover cells. Empty grids take no height.
 
-| JSON Field | Status | Notes |
-|---|---|---|
-| `annotations` | ❌ Not Implemented | External file/command providers do not implement this Grafana field. |
-| `annotations.list` | ❌ Not Implemented | External file/command providers do not implement this Grafana field. |
+</details>
 
-Grafatui external file/command JSONL events are a separate, opt-in read-only source.
-`panel_titles` is Grafatui's external-source routing field: it matches eligible
-graph/timeseries panel titles exactly, not Grafana panel IDs. It does not imply
-compatibility with Grafana annotation queries, APIs, `annotations`, or
-`annotations.list`.
+<details>
+<summary>How rows share space and fit table content</summary>
 
----
+Each visible row header or tab bar takes one line from its child viewport.
+`fillScreen` shares spare height across rows, giving earlier rows any
+remainder. It preserves baseline row heights even if the grid must scroll.
+Scrolling and preceding siblings do not change this allocation. The next
+sibling starts after the entire grid. This setting does not open fullscreen.
 
-## Data Links & Transformations
+With `fitContent`, a table needs one line per visible series plus four for
+borders, header and margin. Empty tables need three lines. Wrapped errors
+need their line count plus two borders. If the width leaves no room for
+the body, only the borders count. Cells still clip to one line. Other panel
+types and their errors keep their baseline height.
 
-| JSON Field | Status | Notes |
-|---|---|---|
-| `options.dataLinks` | ⛔ Not Applicable | No browser navigation in TUI |
-| `transformations` | ❌ Not Implemented | |
-| `transformations[].id` | ❌ Not Implemented | (e.g., `organize`, `merge`, `reduce`) |
+The tallest panel sets the row height. With `matchRowHeights: false`, each
+panel keeps its own height, even when `fillScreen` grows the row. Gaps do
+not respond to clicks. Height caps still apply after stretching. If the
+minimum exceeds the maximum, the minimum wins. To cap a table below its
+normal row height, set `minHeightMode: none`.
 
----
+[Fill the viewport](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_fill_screen.json)
+· [Fit a table](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_content_fit.json)
+· [Cap its height](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_bounded.json)
 
-## Alert Rules
+</details>
 
-| JSON Field | Status | Notes |
-|---|---|---|
-| `alert` | ❌ Not Implemented | Panel-level alerts |
-| `alert.conditions` | ❌ Not Implemented | |
-| `alert.notifications` | ❌ Not Implemented | |
+<details>
+<summary>Scrolling a capped table or error message</summary>
 
----
+Select the overflowing panel. Its title and table header stay visible.
 
-## Datasource Configuration
-
-| Feature | Status | Notes |
-|---|---|---|
-| Prometheus (`query_range`) | ✅ Supported | Primary and only supported datasource |
-| Prometheus (`query` instant) | ✅ Supported | Used for dynamic template variables and instant panel targets |
-| Prometheus labels API | ✅ Supported | Dynamic `label_values(...)` requests include the active start/end window and an optional `match[]` selector |
-| Mixed datasource | ❌ Not Implemented | |
-| InfluxDB | ❌ Not Implemented | |
-| Loki | ❌ Not Implemented | |
-| Elasticsearch | ❌ Not Implemented | |
-| Other datasources | ❌ Not Implemented | |
-
----
-
-## Summary Statistics
-
-Counts cover rows in the tables above. A feature can appear in more than one
-category, especially when Classic and V2 share the same behavior.
-
-| Category | Supported | Partial | Not Implemented | Not Applicable |
-|---|---|---|---|---|
-| Dashboard Schema Models | 1 | 2 | 1 | 0 |
-| V2 Resource Subset | 13 | 3 | 3 | 1 |
-| Dashboard-Level Properties | 2 | 0 | 9 | 4 |
-| Panel Types | 8 | 0 | 14 | 5 |
-| Graph & Timeseries Parity | 2 | 5 | 0 | 0 |
-| Panel Common Fields | 11 | 0 | 6 | 2 |
-| Targets | 6 | 0 | 5 | 1 |
-| PromQL Special Variables | 7 | 0 | 0 | 0 |
-| Templating | 7 | 5 | 6 | 0 |
-| Variable Substitution | 3 | 0 | 5 | 0 |
-| Field Configuration | 4 | 9 | 5 | 1 |
-| Thresholds | 5 | 0 | 0 | 0 |
-| Panel Options | 0 | 4 | 10 | 0 |
-| Annotations | 0 | 0 | 2 | 0 |
-| Data Links & Transformations | 0 | 0 | 2 | 1 |
-| Alert Rules | 0 | 0 | 3 | 0 |
-| Datasource Configuration | 3 | 0 | 5 | 0 |
-| **Total** | 72 | 28 | 76 | 15 |
-
----
-
-## Next compatibility candidates
-
-- **Unit formatting** — Distinguish bit and byte rates, support more unit families, and preserve the scale of pre-scaled values.
-- **Numeric range mappings** — Extend exact numeric labels to intervals with defined boundary and precedence rules.
-
----
-
-## What Grafatui Does Instead
-
-Grafatui provides several TUI-native capabilities that don't map directly to Grafana JSON features:
-
-| Grafatui Feature | Description |
+| Action | Keys |
 |---|---|
-| **8 color themes** | `default`, `dracula`, `monokai`, `solarized-dark`, `solarized-light`, `gruvbox`, `tokyo-night`, `catppuccin` |
-| **Keyboard navigation** | Vim-style (`j`/`k`), arrow keys, page up/down |
-| **Panel search** | `/` opens a fuzzy-search popup |
-| **Fullscreen mode** | `f` to focus on a single panel |
-| **Inspect mode** | `v` enables cursor-based point-in-time inspection |
-| **Y-axis toggle** | `y` switches between auto-scale and zero-based |
-| **Series toggling** | `1`–`9` to show/hide individual series |
-| **Autogrid toggle** | `g` toggles automatic guide lines |
-| **Mouse support** | Click to select, scroll to navigate, drag cursor in fullscreen |
-| **Smart caching** | Request deduplication and caching for identical queries |
-| **Client-side downsampling** | Max-pooling to ~200 points to preserve peaks |
-| **SVG/PNG export and recordings** | Save dashboard snapshots or changed-frame recording bundles |
-| **TOML configuration** | Persistent config file for all CLI options |
+| Scroll one row | `Ctrl+Up` / `Ctrl+Down` |
+| Scroll one page | `Ctrl+PgUp` / `Ctrl+PgDn` |
+| Jump to the start or end | `Ctrl+Home` / `Ctrl+End` |
 
----
+The mouse wheel scrolls only the selected overflowing body when the pointer
+is over it. Elsewhere, or with Shift held, it scrolls the dashboard. Search
+and annotation dialogs keep their own controls.
 
-*If you notice any inaccuracies, please open an issue or PR.*
+Fullscreen bypasses the cap. Grafatui adjusts the scroll position to fit
+when you enter or leave fullscreen, resize, or change the data or visibility.
+Collapsed rows and inactive tabs retain their positions. A changed or
+cleared error resets the position. Exports and recordings show the same
+visible rows and wrapped error lines.
+
+</details>
+
+### Repeats and visibility
+
+An AutoGrid item can repeat for selected values and use `conditionalRendering`
+to show or hide each copy. Hidden items take no space.
+
+Try the [dynamic grid](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_dynamic.json).
+It repeats an `up` table for each selected instance. Zoom out beyond one
+hour to hide those tables.
+
+<details>
+<summary>Variable scope, condition operators and refresh behavior</summary>
+
+- A row or tab variable shadows a dashboard variable of the same name.
+  Local variables resolve when their scope first becomes visible. They apply
+  to descendant queries, repeats and conditions.
+- Each copy gets its own variable value. Selections keep their order and
+  labels. **All** repeats concrete options. Copies that survive a selection
+  change keep their data, focus and scroll position.
+- Combine variable tests (`equals`, `notEquals`, `matches`, `notMatches`),
+  query data presence and range duration with AND or OR, then show or hide
+  the matching items.
+- Pending results are omitted. A group with no known results stays visible.
+  Invalid regular expressions evaluate to true. Invalid intervals remain
+  pending. Duration tests reject milliseconds, truncate fractional counts
+  and treat months and years as 30 and 365 days.
+- Hidden copies with data conditions keep refreshing while their row or tab
+  is active. Copies hidden solely by time or variables skip queries.
+
+</details>
+
+## Other dashboard settings
+
+| Grafana feature | Grafatui behavior |
+|---|---|
+| Dashboard metadata | `title` appears in the title bar. `uid`, `id`, `version`, `tags` and `schemaVersion` are ignored. |
+| Editing and appearance | Dashboards are read-only. `editable` and `style` have no effect. Choose a [terminal theme](configuration.md) instead. |
+| Calendar settings | `timezone`, `fiscalYearStartMonth`, `liveNow` and `weekStart` are ignored. |
+| Annotations | Grafana annotation queries, APIs and `annotations.list` are unsupported. [External JSONL events](annotations.md) can target graph titles exactly via `panel_titles`, independent of panel IDs. |
+| Links and transformations | `options.dataLinks` and `transformations` such as `organize`, `merge` and `reduce` are unsupported. [Summary calculations](#summary-calculations) are separate. |
+| Alerts | Grafatui does not evaluate `alert.conditions` or send `alert.notifications`. |
+
+For terminal controls, see [Keyboard and mouse](keyboard-and-mouse.md)
+and [Exporting and recording](exporting-and-recording.md). For planned
+compatibility work, see the [roadmap](https://github.com/fedexist/grafatui/blob/main/ROADMAP.md).
