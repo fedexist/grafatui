@@ -62,6 +62,9 @@ impl VariableRuntime {
                 .and_then(|parent| changed_by_scope.get(parent))
                 .cloned()
                 .unwrap_or_default();
+            if scope == 0 {
+                changed.extend(self.changed.drain());
+            }
             for index in 0..declarations.scopes[scope].variables.len() {
                 let declaration = &declarations.scopes[scope].variables[index];
                 if scope == 0 && self.pinned.contains_key(&declaration.name) {
@@ -426,6 +429,7 @@ mod tests {
         options: &[(&str, &str)],
     ) -> VariableDeclaration {
         VariableDeclaration {
+            picker: None,
             name: name.to_string(),
             all: false,
             all_value: None,
@@ -646,6 +650,66 @@ mod tests {
 
         assert_eq!(request_count(&requests, "root"), 1);
         assert_eq!(request_count(&requests, "child"), 1);
+    }
+
+    #[tokio::test]
+    async fn picker_refreshes_on_load_dependents_after_manual_selection() {
+        use super::super::PickerAction;
+        let (client, requests) = recording_prometheus().await;
+        let mut job = declaration(
+            "job",
+            Some(query_var(
+                "job",
+                "label_values(job)",
+                VariableRefreshPolicy::OnLoad,
+            )),
+            &[],
+            &[],
+            &[],
+        );
+        job.picker = Some(crate::dashboard::PickerOptions {
+            multi: false,
+            include_all: false,
+        });
+        let instance = declaration(
+            "instance",
+            Some(query_var(
+                "instance",
+                r#"label_values(up{job="$job"}, instance)"#,
+                VariableRefreshPolicy::OnLoad,
+            )),
+            &[],
+            &[],
+            &[],
+        );
+        let mut declarations = VariableDeclarations::default();
+        declarations.scopes[0].variables = vec![job, instance];
+        let mut runtime =
+            VariableRuntime::from_declarations(&declarations, HashMap::new(), HashMap::new());
+        let active = HashSet::from([0]);
+        runtime
+            .refresh(
+                &client,
+                &declarations,
+                &active,
+                refresh_context(VariableUpdate::Load, 300, 1000),
+            )
+            .await;
+        assert_eq!(runtime.scope_values(0)["instance"], "api-1");
+        let mut picker = runtime.open_picker();
+        picker.edit(PickerAction::Move(1));
+        assert!(runtime.apply_picker(&picker));
+        runtime
+            .refresh(
+                &client,
+                &declarations,
+                &active,
+                refresh_context(VariableUpdate::TimeRangeChange, 300, 1015),
+            )
+            .await;
+        assert_eq!(runtime.scope_values(0)["instance"], "web-1");
+        assert_eq!(request_count(&requests, "job"), 1);
+        assert_eq!(request_count(&requests, "instance"), 2);
     }
 
     #[tokio::test]

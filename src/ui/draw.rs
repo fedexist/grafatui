@@ -17,6 +17,7 @@
 use super::RenderResult;
 use super::layout::{DashboardRectKind, centered_rect, visible_dashboard_rects};
 use super::panels::render_panel;
+mod picker;
 use crate::app::{AppMode, DashboardView, PanelRuntime};
 use crate::{app::Theme, dashboard::DashboardRow};
 use humantime::format_duration;
@@ -155,6 +156,7 @@ pub(super) fn draw_ui_with_tabs(
     let mode_display = match view.mode {
         AppMode::Normal => "NORMAL",
         AppMode::Search => "SEARCH",
+        AppMode::Variables => "VARIABLES",
         AppMode::Fullscreen => "FULLSCREEN",
         AppMode::Inspect => "INSPECT",
         AppMode::FullscreenInspect => "FULLSCREEN INSPECT",
@@ -180,7 +182,7 @@ pub(super) fn draw_ui_with_tabs(
     };
     let summary = if tabs.is_some() {
         format!(
-            "Mode: {}{} | range={} step={} | panels={} | keys: Tab/Shift+Tab, ↑/↓, r, +/-, q",
+            "Mode: {}{} | range={} step={} | panels={} | keys: V variables, Tab/Shift+Tab, ↑/↓, r, +/-, q",
             mode_display,
             if recording { " REC" } else { "" },
             format_duration(view.time.range()),
@@ -189,7 +191,7 @@ pub(super) fn draw_ui_with_tabs(
         )
     } else {
         format!(
-            "{body_hint}Mode: {}{} | Prom: {} | range={} step={:?} refresh={} | grid={} | panels={} (skipped {}) errors={} | keys: {navigation_hint}, r refresh, e export, Ctrl+E record, +/- range, q quit, ? debug:{}",
+            "{body_hint}Mode: {}{} | Prom: {} | range={} step={:?} refresh={} | grid={} | panels={} (skipped {}) errors={} | keys: V variables, {navigation_hint}, r refresh, e export, Ctrl+E record, +/- range, q quit, ? debug:{}",
             mode_display,
             if recording { " REC" } else { "" },
             view.prometheus.base,
@@ -238,6 +240,10 @@ pub(super) fn draw_ui_with_tabs(
     };
     let footer = Paragraph::new(text).wrap(Wrap { trim: true });
     frame.render_widget(footer, chunks[2]);
+
+    if view.mode == AppMode::Variables {
+        picker::draw(frame, view, size);
+    }
 
     // Search Popup
     if view.mode == AppMode::Search {

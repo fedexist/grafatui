@@ -18,6 +18,14 @@
 
 use std::borrow::Cow;
 
+/// Escape a literal for a regular expression inside a quoted PromQL string.
+pub(crate) fn regex_literal(value: &str) -> String {
+    regex::escape(value)
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
 /// Replaces `$name` and `${name}` references whose name `lookup` resolves.
 pub(crate) fn substitute_variables<'a>(
     text: &str,
@@ -39,9 +47,19 @@ pub(crate) fn substitute_variables<'a>(
                 .unwrap_or(after.len());
             (&after[..end], end)
         };
-        let value = (!name.is_empty() && name.chars().all(is_variable_name_char))
-            .then(|| lookup(name))
-            .flatten();
+        let (base, modifier) = name.split_once(':').unwrap_or((name, ""));
+        let value = if base.is_empty() || !base.chars().all(is_variable_name_char) {
+            None
+        } else {
+            match modifier {
+                "" => lookup(name),
+                "csv" | "pipe" => lookup(name).or_else(|| lookup(base)),
+                "regex" => {
+                    lookup(name).or_else(|| lookup(base).map(|v| Cow::Owned(regex_literal(&v))))
+                }
+                _ => None,
+            }
+        };
         match value {
             Some(value) => {
                 out.push_str(&value);

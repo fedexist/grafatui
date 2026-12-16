@@ -151,15 +151,21 @@ See [query resolution](configuration.md#query-resolution).
 
 ## Variables
 
-Use `$name` or `${name}` in PromQL. Set values with `--var name=value` or
-TOML `vars`. Format modifiers such as `:regex`, `:pipe`, `:csv`, `:json`
-and `:queryparam` are unsupported.
+Press `V` to open the [variable picker](keyboard-and-mouse.md#variable-picker)
+for dashboard query and custom variables. For multi-select variables, toggle
+choices with Space and apply them with Enter. The picker skips hidden
+variables (`hide: 2`) and values pinned with `--var name=value` or TOML `vars`.
+
+Use `$name` or `${name}` in PromQL. For multiple choices, use a quoted regex
+matcher such as `instance=~"${instance:regex}"` to escape literal values.
+The `:pipe` and `:csv` modifiers join values with pipes and commas respectively.
+The `:json` and `:queryparam` modifiers are unsupported.
 
 | Variable setting | Behavior |
 |---|---|
 | Classic `templating.list` and V2 `spec.variables` | Grafatui reads supported declarations by name. Unsupported V2 kinds produce diagnostics. |
 | `current.value`, `current.text` | Use the saved value, falling back to its text. Query variables with cleared selections can resolve dynamically. |
-| `$__all` | Substitute `allValue` or `.*` in queries. AutoGrid repeats use individual options. |
+| `$__all` | Use `allValue` as written, otherwise use the available choices or `.*` if there are none. AutoGrid repeats use individual options. |
 | `query`, `definition`, `regex` | Resolve `label_values(...)` and `query_result(...)` before panel queries. Use `definition` as a fallback and filter results with `regex`. |
 
 `label_values` uses the Prometheus labels API with the active time window
@@ -173,9 +179,9 @@ Dependent variables resolve in declaration order.
 | `2` | `onTimeRangeChanged` | On load, manual refresh, zoom, pan and reset. |
 
 Periodic panel refreshes do not rerun resolved variables. Grafatui keeps
-the previous selection if a refresh fails. There is no interactive variable
-picker in v0.1.19. Classic `multi`, `includeAll`, `options`, `sort`, `hide`
-and variable-specific `datasource` settings do not provide Grafana’s selection UI.
+the previous selection if a refresh fails. The picker supports `options`,
+`multi` and `includeAll`. Variable-specific `datasource` and `sort` settings
+are unsupported.
 
 ## Field formatting
 

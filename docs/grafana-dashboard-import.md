@@ -24,7 +24,7 @@ fixed row heights, `fillScreen` growth, and table content fitting with minimum/m
 for supported sizing options and the runnable example.
 
 AutoGrid items also support repeats and variable/data/time-range conditions,
-with dashboard and containing row/tab variable scopes. See [the dynamic example](../examples/dashboards/grafana_v2_autogrid_dynamic.json).
+with dashboard and containing row/tab variable scopes. See [the dynamic example](https://github.com/fedexist/grafatui/blob/main/examples/dashboards/grafana_v2_autogrid_dynamic.json).
 
 Grafana's resource API writes empty lists and objects as `null` (for example
 `links`, `transformations`, `options`, and `variables`), and its exporter may
@@ -83,7 +83,16 @@ children remain visible.
 
 Grafatui reads dashboard variables from `templating.list` and expands `$var` and `${var}` in PromQL expressions.
 
-Defaults come from the dashboard JSON. Override them from the CLI:
+Press `V` to [change variables](keyboard-and-mouse.md#variable-picker) in the
+active dashboard. Use a regex matcher such as `instance=~"$instance"` for a
+multi-select or All variable. Grafatui escapes literal choices for quoted
+PromQL regexes. If you select All, Grafatui uses `allValue` as written. If you
+omit `allValue`, Grafatui uses the available choices or `.*` if the list is empty.
+
+Use `${instance:regex}` for a regex, `${instance:csv}` for a comma-separated
+list, or `${instance:pipe}` for a pipe-separated list.
+
+Defaults come from the dashboard JSON. This command pins two values for the session.
 
 ```bash
 grafatui --grafana-json ./dash.json --var job=node --var instance=server-01
@@ -133,7 +142,7 @@ Grafatui prints import warnings before starting the TUI when a dashboard uses
 important Grafana features that are skipped or ignored. Diagnostics include
 unsupported panel types, unsupported value-mapping kinds, reduce options, unresolved variables,
 unsupported V2 datasources, and unsupported variable modifiers such as
-`${var:regex}`. V2 diagnostics retain their `spec.*` source paths.
+`${var:json}`. V2 diagnostics retain their `spec.*` source paths.
 
 Run a non-interactive check with:
 

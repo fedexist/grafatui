@@ -28,6 +28,11 @@ struct RawVar {
     current: Option<RawVarCurrent>,
     #[serde(rename = "allValue")]
     all_value: Option<String>,
+    multi: Option<bool>,
+    #[serde(rename = "includeAll")]
+    include_all: Option<bool>,
+    hide: Option<Value>,
+    options: Option<Value>,
     refresh: Option<Value>,
 }
 
@@ -183,10 +188,78 @@ impl RawVar {
         (!query.is_empty()).then(|| query.to_string())
     }
 
+    fn declaration(&self, query: Option<&str>) -> Option<crate::dashboard::VariableDeclaration> {
+        use crate::dashboard::{
+            PickerOptions, SavedSelection, VariableDeclaration, VariableOption,
+        };
+        let kind = self.var_type.as_deref()?;
+        if !matches!(kind, "query" | "custom") {
+            return None;
+        }
+        let current = self
+            .current
+            .as_ref()
+            .and_then(|v| v.value.as_ref().or(v.text.as_ref()));
+        let mut values: Vec<String> = match current {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            Some(Value::String(s)) => vec![s.clone()],
+            Some(Value::Number(n)) => vec![n.to_string()],
+            _ => Vec::new(),
+        };
+        let mut options: Vec<_> = self
+            .options
+            .as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|o| {
+                let value = o.get("value")?.as_str()?;
+                Some(VariableOption {
+                    value: value.into(),
+                    text: o
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or(value)
+                        .into(),
+                })
+            })
+            .collect();
+        if options.is_empty() && kind == "custom" {
+            options = model::custom_options(query.unwrap_or_default());
+        }
+        if values.is_empty()
+            && let Some(first) = options.first()
+        {
+            values.push(first.value.clone());
+        }
+        let all = values.iter().any(|v| v == "$__all");
+        Some(VariableDeclaration {
+            name: self.name.clone(),
+            all,
+            all_value: self.all_value.clone(),
+            repeatable: false,
+            query: None,
+            picker: (self.hide.as_ref().and_then(Value::as_u64) != Some(2)).then_some(
+                PickerOptions {
+                    multi: self.multi.unwrap_or(false),
+                    include_all: self.include_all.unwrap_or(false) || all,
+                },
+            ),
+            saved: SavedSelection {
+                values,
+                options,
+                ..Default::default()
+            },
+        })
+    }
+
     fn normalize(self, index: usize) -> model::Variable {
         let query = self.query_string();
         model::Variable {
-            retained: None,
+            retained: self.declaration(query.as_deref()),
             name: self.name,
             kind: self.var_type,
             current: self.current.map(|current| model::VariableCurrent {

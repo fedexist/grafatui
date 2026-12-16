@@ -264,6 +264,7 @@ fn render_footer(
     let mode = match app.mode {
         AppMode::Normal => "NORMAL",
         AppMode::Search => "SEARCH",
+        AppMode::Variables => "VARIABLES",
         AppMode::Fullscreen => "FULLSCREEN",
         AppMode::Inspect => "INSPECT",
         AppMode::FullscreenInspect => "FULLSCREEN INSPECT",

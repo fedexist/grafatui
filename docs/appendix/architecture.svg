@@ -40,8 +40,8 @@
 
   <rect x="390" y="300" width="320" height="80" class="box core"/>
   <text x="550" y="328" class="name">app / AppState</text>
-  <text x="550" y="351" class="detail">Panel data, view preferences, variables</text>
-  <text x="550" y="370" class="detail">Time, selection, search, repeated panels</text>
+  <text x="550" y="351" class="detail">Panel data, variables, picker draft</text>
+  <text x="550" y="370" class="detail">Time, navigation, preferences, repeats</text>
   <path d="M 310 340 H 390" class="edge"/>
   <path d="M 550 230 V 300" class="edge"/>
   <text x="659" y="258" class="label">Commands and</text>

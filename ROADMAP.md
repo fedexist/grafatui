@@ -148,7 +148,7 @@ secret-safe errors.
 - Keep `label_values(...)` requests bounded and preserve scoped row/tab
   variables, repeats, and conditional rendering.
 - Partially port the fork's variable semantics, excluding its background
-  refresh coupling. A variable picker UI remains out of scope.
+  refresh coupling. The picker was deferred to a later release.
 
 **Exit criteria:** refresh modes and dependency ordering have fixture coverage;
 one failed variable cannot invalidate otherwise usable dashboard state.
@@ -193,6 +193,9 @@ legend. See the [supported expressions](docs/grafana-compatibility.md#display-na
   pre-scaled data sizes. See [data and duration units](docs/grafana-compatibility.md#data-and-duration-units).
 - **Numeric range mappings** use inclusive bounds and the first matching
   entry. Regex, special values and mapping colors remain open.
+- **Interactive variables** support filtering, multiple selections, All and
+  dependent queries for dashboard-level query and custom variables. Press
+  `V` to open the [picker](docs/keyboard-and-mouse.md#variable-picker).
 
 **Release gate:** Classic and V2 fixtures, unsupported-setting diagnostics,
 render-buffer and export assertions, full tests, strict linting, and updated
@@ -274,11 +277,11 @@ This is the main backlog, ordered by Grafana parity domain.
 
 | Feature | Grafana field / behavior | User value | Complexity | Status |
 |---|---|---|---|---|
-| **Multi-value variables** | `templating.list[].multi` | Imported dashboards can query multiple instances/jobs | 🟡 | 📋 |
-| **Include-all variables** | `templating.list[].includeAll` | Grafana "All" semantics work more predictably | 🟡 | 📋 |
+| **Multi-value variables** | `templating.list[].multi` | Imported dashboards can query multiple instances/jobs | 🟡 | 🔶 Partial |
+| **Include-all variables** | `templating.list[].includeAll` | Grafana "All" semantics work more predictably | 🟡 | 🔶 Partial |
 | **Variable option sorting** | `templating.list[].sort` | Deterministic variable values from Prometheus | 🟢 | 📋 |
-| **Variable picker UI** | `templating.list[].options` | Users can switch variable values without restarting | 🟡 | 📋 |
-| **Format modifiers** | `${var:regex}`, `${var:pipe}`, `${var:csv}` | Common Grafana PromQL templates import correctly | 🟡 | 📋 |
+| **Variable picker UI** | `templating.list[].options` | Users can switch variable values without restarting | 🟡 | 🔶 Partial |
+| **Format modifiers** | `${var:regex}`, `${var:pipe}`, `${var:csv}` | Common Grafana PromQL templates import correctly | 🟡 | 🔶 Partial |
 | **Datasource-aware variables** | `templating.list[].datasource` | Foundation for multi-source dashboards | 🔴 | 💡 |
 
 ### 6. Graph & Timeseries Parity

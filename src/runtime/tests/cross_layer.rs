@@ -628,3 +628,208 @@ fn imported_range_renders_stat_and_svg() {
     assert!(text.contains("Healthy") && text.contains("Service"));
     assert!(crate::export::render_svg(&app.view(), Rect::new(0, 0, 80, 24)).contains("Healthy"));
 }
+
+#[tokio::test]
+async fn variable_picker_applies_only_on_enter() {
+    use crate::runtime::{InputAction, input::handle_key};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    for (width, height) in [(80, 24), (36, 10)] {
+        let imported = crate::grafana::load_grafana_dashboard(std::path::Path::new(
+            "tests/fixtures/picker.json",
+        ))
+        .unwrap();
+        let mut app = test_app();
+        app.time.set_view_end_ts(1_700_000_000);
+        app.title = imported.spec.title;
+        app.panels = vec![graph_panel("Service")];
+        app.reindex_panels_for_test();
+        app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
+        app.install_variables(
+            imported.spec.variables,
+            imported.spec.initial_values,
+            Default::default(),
+        );
+        let size = ratatui::layout::Size::new(width, height);
+        for (code, name, focused) in [
+            (KeyCode::Char('V'), "open", "alpha"),
+            (KeyCode::Down, "focus", "beta"),
+            (KeyCode::Enter, "applied", ""),
+        ] {
+            let action = handle_key(KeyEvent::new(code, KeyModifiers::NONE), size, &mut app)
+                .await
+                .unwrap();
+            let applied = code == KeyCode::Enter;
+            assert_eq!(matches!(action, InputAction::Refresh), applied);
+            assert_eq!(
+                app.variables.scope_values(0)["host"],
+                if applied { "beta" } else { "alpha" }
+            );
+            assert_eq!(
+                app.mode,
+                if applied {
+                    crate::app::AppMode::Normal
+                } else {
+                    crate::app::AppMode::Variables
+                }
+            );
+            if !applied {
+                let field = app.view().picker.field().unwrap();
+                assert_eq!(field.options[field.visible[field.cursor]].value, focused);
+            }
+            let text = draw_contract_capture(&app, width, height, name);
+            if applied {
+                assert!(
+                    !text.contains("Variables") && text.contains("Service"),
+                    "{text}"
+                );
+            } else {
+                for required in [
+                    "Variables",
+                    "host",
+                    "alpha",
+                    "beta",
+                    "Enter",
+                    &format!("› {focused}"),
+                ] {
+                    assert!(text.contains(required), "{required}: {text}");
+                }
+            }
+        }
+        assert!(matches!(
+            handle_key(
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+                size,
+                &mut app
+            )
+            .await
+            .unwrap(),
+            InputAction::Quit
+        ));
+    }
+}
+
+#[tokio::test]
+async fn picker_empty_filter_does_not_refresh_and_escape_discards_edits() {
+    use crate::runtime::{InputAction, input::handle_key};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let imported =
+        crate::grafana::load_grafana_dashboard(std::path::Path::new("tests/fixtures/picker.json"))
+            .unwrap();
+    let mut app = test_app();
+    app.install_variables(
+        imported.spec.variables,
+        imported.spec.initial_values,
+        Default::default(),
+    );
+    for code in [
+        KeyCode::Char('V'),
+        KeyCode::Char('z'),
+        KeyCode::Enter,
+        KeyCode::Backspace,
+        KeyCode::Down,
+        KeyCode::Esc,
+    ] {
+        assert_eq!(
+            handle_key(
+                KeyEvent::new(code, KeyModifiers::NONE),
+                ratatui::layout::Size::new(80, 24),
+                &mut app
+            )
+            .await
+            .unwrap(),
+            InputAction::Redraw
+        );
+    }
+    assert_eq!(app.mode, crate::app::AppMode::Normal);
+    assert_eq!(app.variables.scope_values(0)["host"], "alpha");
+}
+
+#[tokio::test]
+async fn open_picker_receives_first_query_options_without_reopening() {
+    use crate::app::AppMode;
+    use crate::runtime::{InputAction, input::handle_key};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let (url, _) = super::state_workspace::mock_prometheus(
+        |_| r#"{"status":"success","data":["vllm-1:8000","vllm-2:8000"]}"#,
+    )
+    .await;
+    for (width, height, filtered) in [(36, 10, true), (80, 24, false)] {
+        let imported = crate::grafana::load_grafana_dashboard(std::path::Path::new(
+            "examples/demo/vllm_demo.json",
+        ))
+        .unwrap();
+        let mut app = test_app();
+        app.time.set_view_end_ts(1_700_000_000);
+        app.install_variables(
+            imported.spec.variables,
+            imported.spec.initial_values,
+            Default::default(),
+        );
+        let mut snapshot = app.refresh_snapshot();
+        snapshot.prometheus = PromClient::new(url.clone());
+        snapshot.end_ts = 1_700_000_000;
+        let size = ratatui::layout::Size::new(width, height);
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let draw = |app: &AppState, name| draw_contract_capture(app, width, height, name);
+        handle_key(key(KeyCode::Char('V')), size, &mut app)
+            .await
+            .unwrap();
+        assert_eq!(app.mode, AppMode::Variables);
+        assert_eq!(app.view().picker.field().unwrap().options.len(), 1);
+        assert!(draw(&app, "pending").contains("› [x] All"));
+        if filtered {
+            handle_key(key(KeyCode::Char('2')), size, &mut app)
+                .await
+                .unwrap();
+            assert!(draw(&app, "filtering").contains("No matches"));
+        }
+        app.apply_refresh_completion(snapshot.execute().await);
+        assert_eq!(app.mode, AppMode::Variables);
+        assert_eq!(app.variables.scope_values(0)["instance"], ".*");
+        let field = app.view().picker.field().unwrap();
+        assert_eq!(field.options.len(), 3);
+        assert_eq!(field.selected, ["$__all"]);
+        assert_eq!(field.cursor, 0);
+        let loaded = draw(&app, "loaded");
+        assert!(
+            loaded.contains("Variables")
+                && loaded.contains("Enter")
+                && loaded.contains("vllm-2:8000")
+        );
+        let selected = if filtered {
+            assert_eq!(field.filter, "2");
+            assert!(
+                loaded.contains("Filter: 2")
+                    && loaded.contains("› [ ] vllm-2:8000")
+                    && !loaded.contains("vllm-1")
+            );
+            "vllm-2:8000"
+        } else {
+            assert!(loaded.contains("› [x] All") && loaded.contains("vllm-1:8000"));
+            handle_key(key(KeyCode::Down), size, &mut app)
+                .await
+                .unwrap();
+            assert_eq!(app.view().picker.field().unwrap().cursor, 1);
+            assert!(draw(&app, "moved").contains("› [ ] vllm-1:8000"));
+            "vllm-1:8000"
+        };
+        assert_eq!(
+            handle_key(key(KeyCode::Enter), size, &mut app)
+                .await
+                .unwrap(),
+            InputAction::Refresh
+        );
+        assert_eq!(
+            app.variables.lookup(0, "instance").unwrap().values,
+            [selected]
+        );
+        assert_eq!(app.mode, AppMode::Normal);
+        assert!(!draw(&app, "closed").contains("Variables"));
+        assert_eq!(
+            handle_key(key(KeyCode::Char('q')), size, &mut app)
+                .await
+                .unwrap(),
+            InputAction::Quit
+        );
+    }
+}

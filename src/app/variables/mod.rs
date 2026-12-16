@@ -6,9 +6,11 @@
 //! once, into this runtime, and never stored in — or as — duplicate mutable
 //! declaration state.
 
+mod picker;
 mod service;
+pub(crate) use picker::{Picker, PickerAction};
 
-use crate::app::query::QueryIntervals;
+use crate::app::query::{QueryIntervals, template::regex_literal};
 use crate::dashboard::{VariableOption, VariableScopeId};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -40,6 +42,7 @@ pub(crate) struct VariableReport {
 /// One scoped variable's resolved state.
 #[derive(Debug, Clone)]
 struct ScopedVariable {
+    picker: Option<crate::dashboard::PickerOptions>,
     name: String,
     all: bool,
     all_value: Option<String>,
@@ -75,6 +78,12 @@ fn repeat_options(
         .collect()
 }
 
+fn clear_modifiers(values: &mut HashMap<String, String>, name: &str) {
+    for modifier in ["csv", "pipe", "regex"] {
+        values.remove(&format!("{name}:{modifier}"));
+    }
+}
+
 impl ScopedVariable {
     /// The value substituted into queries for this variable.
     fn query_value(&self) -> String {
@@ -84,20 +93,66 @@ impl ScopedVariable {
         {
             return value.clone();
         }
-        let values = repeat_options(self.all, &self.values, &self.texts, &self.options);
+        let values = self.query_parts();
         match values.as_slice() {
             [] if self.all => ".*".to_string(),
             [] => String::new(),
-            [one] => one.value.clone(),
+            [one] if !self.all && !self.picker.is_some_and(|p| p.multi || p.include_all) => {
+                one.to_string()
+            }
+            [one] => regex_literal(one),
             _ => format!(
                 "({})",
                 values
                     .iter()
-                    .map(|v| regex::escape(&v.value))
+                    .map(|v| regex_literal(v))
                     .collect::<Vec<_>>()
                     .join("|")
             ),
         }
+    }
+
+    fn query_parts(&self) -> Vec<&str> {
+        if self.all {
+            self.options
+                .iter()
+                .map(|o| o.value.as_str())
+                .filter(|v| *v != "$__all")
+                .collect()
+        } else {
+            self.values.iter().map(String::as_str).collect()
+        }
+    }
+
+    /// Keep the original values for modifiers. Splitting a regex would lose
+    /// embedded pipes, punctuation and custom All expressions.
+    fn bind(&self, values: &mut HashMap<String, String>, pinned: Option<&String>) {
+        let name = &self.name;
+        if let Some(value) = pinned {
+            values.insert(name.clone(), value.clone());
+            return;
+        }
+        let value = self.query_value();
+        if self.all
+            || self.values.len() > 1
+            || self.picker.is_some_and(|p| p.multi || p.include_all)
+        {
+            let parts = self.query_parts();
+            let custom = self.all
+                && (parts.is_empty() || self.all_value.as_ref().is_some_and(|v| !v.is_empty()));
+            for (modifier, separator) in [("pipe", "|"), ("csv", ",")] {
+                values.insert(
+                    format!("{name}:{modifier}"),
+                    if custom {
+                        value.clone()
+                    } else {
+                        parts.join(separator)
+                    },
+                );
+            }
+            values.insert(format!("{name}:regex"), value.clone());
+        }
+        values.insert(name.clone(), value);
     }
 
     /// Replaces resolved options, keeping any selection that still exists.
@@ -162,6 +217,7 @@ pub(crate) struct VariableRuntime {
     /// Classic failures that retained their old values, stored warning-ready.
     errors: BTreeMap<String, String>,
     loaded: bool,
+    changed: std::collections::HashSet<String>,
 }
 
 impl Default for VariableRuntime {
@@ -173,6 +229,7 @@ impl Default for VariableRuntime {
             pinned: HashMap::new(),
             errors: BTreeMap::new(),
             loaded: false,
+            changed: Default::default(),
         }
     }
 }
@@ -202,6 +259,7 @@ impl VariableRuntime {
                         .variables
                         .iter()
                         .map(|declaration| ScopedVariable {
+                            picker: declaration.picker,
                             name: declaration.name.clone(),
                             all: declaration.all,
                             all_value: declaration.all_value.clone(),
@@ -220,6 +278,7 @@ impl VariableRuntime {
             pinned: overrides,
             errors: BTreeMap::new(),
             loaded: false,
+            changed: Default::default(),
         }
     }
 
@@ -256,11 +315,10 @@ impl VariableRuntime {
         locals: &HashMap<String, String>,
     ) -> HashMap<String, String> {
         let mut values = self.scope_values(scope);
-        values.extend(
-            locals
-                .iter()
-                .map(|(name, value)| (name.clone(), value.clone())),
-        );
+        for (name, value) in locals {
+            clear_modifiers(&mut values, name);
+            values.insert(name.clone(), value.clone());
+        }
         values
     }
 
@@ -272,17 +330,15 @@ impl VariableRuntime {
         };
         if let Some(current) = self.scopes.get(scope) {
             for variable in &current.variables {
-                values.insert(
-                    variable.name.clone(),
-                    if scope == 0 {
-                        self.pinned
-                            .get(&variable.name)
-                            .cloned()
-                            .unwrap_or_else(|| variable.query_value())
-                    } else {
-                        variable.query_value()
-                    },
-                );
+                if scope != 0 {
+                    clear_modifiers(&mut values, &variable.name);
+                }
+                let pinned = if scope == 0 {
+                    self.pinned.get(&variable.name)
+                } else {
+                    None
+                };
+                variable.bind(&mut values, pinned);
             }
         }
         values
@@ -456,6 +512,7 @@ mod tests {
 
         fn declarations() -> VariableDeclarations {
             let job = VariableDeclaration {
+                picker: None,
                 name: "job".to_string(),
                 all: false,
                 all_value: None,
@@ -468,6 +525,7 @@ mod tests {
                 },
             };
             let region = VariableDeclaration {
+                picker: None,
                 name: "region".to_string(),
                 all: false,
                 all_value: None,
@@ -480,6 +538,7 @@ mod tests {
                 },
             };
             let local_job = VariableDeclaration {
+                picker: None,
                 name: "job".to_string(),
                 all: false,
                 all_value: None,
@@ -652,6 +711,7 @@ mod tests {
         #[test]
         fn saved_all_selection_expands_over_concrete_options_and_all_value() {
             let node = VariableDeclaration {
+                picker: None,
                 name: "node".into(),
                 all: true,
                 all_value: Some(".*custom".into()),

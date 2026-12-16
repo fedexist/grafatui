@@ -25,6 +25,7 @@ Grafatui is designed for keyboard-first dashboard inspection.
 | `t` | Open the global annotation tag filter |
 | `1` through `9` | Toggle series visibility |
 | `f` | Toggle fullscreen mode for the selected panel |
+| `V` | Open the [variable picker](#variable-picker) in normal mode |
 | `v` | Toggle value inspection mode |
 | `Enter` in inspect mode | Open the selected panel's annotation cluster at the cursor |
 | `e` | Export current view |
@@ -32,6 +33,22 @@ Grafatui is designed for keyboard-first dashboard inspection.
 | `/` | Search visible rows and panels |
 | `Left` / `Right` | Move cursor in inspect mode |
 | `?` | Toggle debug info |
+
+## Variable picker
+
+Press `V` in normal mode. Use Left and Right to switch variables, then Up and
+Down to highlight an option. Type to filter by label or value. Backspace
+removes a character.
+
+Press Enter to apply the current variable and refresh the dashboard. For a
+multi-select variable, use Space to toggle choices before pressing Enter.
+Selecting All clears individual choices. Esc discards edits. Selections stay
+with the dashboard for the current session.
+
+The picker lists dashboard-level query and custom variables. It skips hidden
+variables and values pinned by CLI or configuration. Row and tab variables
+keep their local scope. New options appear as queries finish. The picker keeps your
+filter and any checked choices that are still available.
 
 ## Mouse Support
 

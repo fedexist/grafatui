@@ -21,6 +21,7 @@ fn node_declarations(
     query: Option<crate::dashboard::QueryVariable>,
 ) -> VariableDeclarations {
     let node = VariableDeclaration {
+        picker: None,
         name: "node".into(),
         all,
         all_value: Some(".*".into()),
