@@ -71,12 +71,12 @@ grafatui --grafana-json dashboard.json
 
 ## Features
 
-- **PromQL** — Run instant and range queries directly against Prometheus.
-- **Grafana dashboards** — Load a dashboard file, override variables and navigate nested rows and tabs.
-- **Visualizations** — Choose a built-in theme for time series, stats, gauges, bar gauges, tables and heatmaps.
-- **Interactive inspection** — Search panels, zoom in on a time range and compare values with the keyboard or mouse.
-- **Event overlays** — Mark deployments and rollbacks on charts using a JSONL file or a command.
-- **Snapshots and recordings** — Export SVG or PNG images and record changes as a sequence of frames.
+- **Run PromQL queries** directly against Prometheus for a single instant or a time range.
+- **Import Grafana dashboards** and override variables, expand nested rows and switch tabs.
+- **Choose a theme** for time series, stats, gauges, bar gauges, tables and heatmaps.
+- **Inspect metrics** with the keyboard or mouse. Search panels, zoom in and compare values.
+- **Overlay events** from a JSONL file or command to mark deployments and rollbacks on charts.
+- **Export snapshots** as SVG or PNG images, or record changes as a sequence of frames.
 
 ## Explore a dashboard
 
