@@ -129,8 +129,16 @@ pub(crate) struct Thresholds {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MappingMatch {
+    Range(std::ops::RangeInclusive<f64>),
+    Null,
+    NaN,
+    NullAndNaN,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ValueMapping {
-    pub(crate) range: std::ops::RangeInclusive<f64>,
+    pub(crate) matcher: MappingMatch,
     pub(crate) text: String,
 }
 
@@ -143,16 +151,35 @@ pub(crate) struct DisplayFormat {
 }
 
 impl DisplayFormat {
-    pub(crate) fn format_value(&self, value: Option<f64>) -> String {
-        value
-            .map(|value| {
-                self.value_mappings
-                    .iter()
-                    .find(|mapping| mapping.range.contains(&value))
-                    .map(|mapping| mapping.text.clone())
-                    .unwrap_or_else(|| self.format_number(value))
+    pub(crate) fn mapped_text(&self, value: Option<f64>) -> Option<&str> {
+        self.value_mappings
+            .iter()
+            .find(|mapping| match &mapping.matcher {
+                MappingMatch::Range(range) => value.is_some_and(|v| range.contains(&v)),
+                MappingMatch::Null => value.is_none(),
+                MappingMatch::NaN => value.is_some_and(f64::is_nan),
+                MappingMatch::NullAndNaN => value.is_none_or(f64::is_nan),
             })
-            .unwrap_or_else(|| self.no_value.clone().unwrap_or_else(|| "-".to_string()))
+            .map(|mapping| mapping.text.as_str())
+    }
+
+    pub(crate) fn format_value(&self, value: Option<f64>) -> String {
+        if let Some(text) = self.mapped_text(value) {
+            return text.to_owned();
+        }
+        match value {
+            Some(v) if v.is_nan() => "NaN".to_owned(),
+            Some(v) => self.format_number(v),
+            None => self.no_value.clone().unwrap_or_else(|| "-".to_owned()),
+        }
+    }
+
+    /// Legends omit missing values unless the dashboard maps them explicitly.
+    pub(crate) fn legend_value(&self, value: Option<f64>) -> Option<String> {
+        match value {
+            Some(_) => Some(self.format_value(value)),
+            None => self.mapped_text(None).map(str::to_owned),
+        }
     }
 
     pub(crate) fn format_number(&self, value: f64) -> String {

@@ -265,7 +265,7 @@ fn exact_mapping_precedence_and_unsupported_kinds_are_explicit() {
     assert!(
         dashboard.diagnostics[0]
             .message
-            .contains("expected exact numeric or range mappings with text")
+            .contains("null, nan or null+nan")
     );
 }
 
@@ -304,4 +304,55 @@ fn ordered_numeric_ranges_in_classic_and_v2() {
         }
         assert_eq!(display.format_value(None), "missing");
     }
+}
+
+#[test]
+fn special_values_preserve_mapping_order_and_fallbacks() {
+    use serde_json::json;
+    let classic = parse_grafana_dashboard(include_str!(
+        "../../../tests/fixtures/grafana/special_values.json"
+    ))
+    .unwrap();
+    assert!(classic.diagnostics.is_empty());
+    let display = &classic.spec.panels[0].display;
+    assert_eq!(display.format_value(None), "Offline");
+    assert_eq!(display.format_value(Some(f64::NAN)), "Invalid");
+    assert_eq!(display.format_value(Some(0.0)), "Zero");
+    let mut v2 = valid_v2_resource();
+    make_v2_panel_importable(&mut v2);
+    let defaults = &mut v2["spec"]["elements"]["panel-1"]["spec"]["vizConfig"]["spec"]["fieldConfig"]
+        ["defaults"];
+    *defaults = json!({"noValue":"missing","mappings":[
+        {"type":"special","options":{"match":"null+nan","result":{"text":"Unknown"}}},
+        {"type":"special","options":{"match":"nan","result":{"text":"Later"}}}
+    ]});
+    let imported = parse_grafana_dashboard(&v2.to_string()).unwrap();
+    assert!(imported.diagnostics.is_empty());
+    let display = &imported.spec.panels[0].display;
+    assert_eq!(display.format_value(None), "Unknown");
+    assert_eq!(display.format_value(Some(f64::NAN)), "Unknown");
+    assert_ne!(display.format_value(Some(f64::INFINITY)), "Unknown");
+}
+
+#[test]
+fn special_values_ignore_malformed_entries_but_keep_valid_mappings() {
+    let imported = parse_grafana_dashboard(
+        r#"{"panels":[{"type":"stat","targets":[{"expr":"up"}],
+      "fieldConfig":{"defaults":{"noValue":"missing","mappings":[
+        {"type":"special","options":{"match":"true","result":{"text":"yes"}}},
+        {"type":"special","options":{"match":"null","result":{"color":"red"}}},
+        {"type":"special","options":{"match":"nan","result":{"text":"Invalid"}}},
+        {"type":"value","options":{"0":{"text":"zero"}}}
+      ]}}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(imported.diagnostics.len(), 1);
+    assert_eq!(
+        imported.diagnostics[0].path,
+        "panels[0].fieldConfig.defaults.mappings"
+    );
+    let display = &imported.spec.panels[0].display;
+    assert_eq!(display.format_value(None), "missing");
+    assert_eq!(display.format_value(Some(f64::NAN)), "Invalid");
+    assert_eq!(display.format_value(Some(0.0)), "zero");
 }

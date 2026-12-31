@@ -435,11 +435,10 @@ pub(crate) fn render_legend(
         .filter(|(_, s)| panel.series_visible(s))
     {
         let color = color_hex(series_color(panel, app.theme, index), "#00ff88");
-        let value = cursor_values
-            .get(&series.name)
-            .copied()
-            .or(series.value)
-            .map(|value| panel.spec.display.format_value(Some(value)));
+        let value = panel
+            .spec
+            .display
+            .legend_value(cursor_values.get(&series.name).copied().or(series.value));
         let label = value
             .map(|value| format!("{} ({value})", series.label()))
             .unwrap_or_else(|| series.label().to_string());

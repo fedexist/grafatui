@@ -256,10 +256,9 @@ pub(super) fn render_graph_panel(
 
         // For legend display
         let mut name = s.label().to_string();
-        if let Some(val) = cursor_values.get(&s.name) {
-            name.push_str(&format!(" ({})", p.spec.display.format_value(Some(*val))));
-        } else if let Some(val) = s.value {
-            name.push_str(&format!(" ({})", p.spec.display.format_value(Some(val))));
+        let value = cursor_values.get(&s.name).copied().or(s.value);
+        if let Some(text) = p.spec.display.legend_value(value) {
+            name.push_str(&format!(" ({text})"));
         }
         if name.is_empty() {
             name = format!("Series {}", i);

@@ -85,8 +85,13 @@ async fn summary_options_reduce_raw_series_values() {
     app.reindex_panels_for_test();
     app.apply_layout(DashboardLayout::flat(1));
 
+    app.panels[0].spec_mut().options = PanelOptions::Summary(SummaryCalc::Last);
+    app.refresh().await.unwrap();
+    let series = &app.panels[0].data.series[0];
+    assert!(series.value.is_some_and(f64::is_nan));
+    assert_eq!(series.points.len(), 2);
+
     for (calc, expected) in [
-        (SummaryCalc::Last, None),
         (SummaryCalc::LastNotNull, Some(4.0)),
         (SummaryCalc::Min, Some(2.0)),
         (SummaryCalc::Max, Some(4.0)),

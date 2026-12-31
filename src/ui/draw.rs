@@ -1096,7 +1096,7 @@ pub(super) mod tests {
             let mut panel = graph_panel("Service health");
             panel.spec_mut().panel_type = panel_type;
             panel.spec_mut().display.value_mappings = vec![crate::dashboard::panel::ValueMapping {
-                range: 1.0..=1.0,
+                matcher: crate::dashboard::panel::MappingMatch::Range(1.0..=1.0),
                 text: "Healthy".to_string(),
             }];
             panel.data.series = vec![SeriesView {
@@ -1120,6 +1120,77 @@ pub(super) mod tests {
             let text = terminal_text(&terminal);
             assert!(text.contains("Healthy"), "{panel_type:?}: {text}");
             assert_eq!(app.panels[0].data.series[0].value, Some(1.0));
+        }
+    }
+
+    #[test]
+    fn special_values_distinguish_null_nan_and_empty_panels() {
+        let dashboard = crate::grafana::load_grafana_dashboard(std::path::Path::new(
+            "tests/fixtures/grafana/special_values.json",
+        ))
+        .unwrap();
+        let display = &dashboard.spec.panels[0].display;
+        for kind in [
+            PanelType::Stat,
+            PanelType::Gauge,
+            PanelType::BarGauge,
+            PanelType::Table,
+            PanelType::Graph,
+        ] {
+            for (value, expected) in [
+                (None, "Offline"),
+                (Some(f64::NAN), "Invalid"),
+                (None, "No data"),
+            ] {
+                if expected == "No data" && !matches!(kind, PanelType::Stat | PanelType::Gauge) {
+                    continue;
+                }
+
+                let mut app = test_app();
+                app.time.set_view_end_ts(1_700_000_060);
+                let mut panel = graph_panel("Service health");
+                panel.spec_mut().panel_type = kind;
+                panel.spec_mut().display = display.clone();
+                if expected != "No data" {
+                    panel.data.series = vec![SeriesView {
+                        query_index: 0,
+                        name: "up".into(),
+                        display_name: None,
+                        value,
+                        points: vec![(1_700_000_000.0, 1.0)],
+                    }];
+                }
+                app.panels = vec![panel];
+                app.reindex_panels_for_test();
+                app.apply_layout(crate::dashboard::DashboardLayout::flat(1));
+                let series = &app.panels[0].data.series;
+                match expected {
+                    "No data" => assert!(series.is_empty()),
+                    "Offline" => assert!(series[0].value.is_none()),
+                    _ => assert!(series[0].value.is_some_and(f64::is_nan)),
+                }
+                for (width, height) in [(80, 24), (44, 12)] {
+                    if width == 44 && kind != PanelType::BarGauge {
+                        continue;
+                    }
+                    let text = last_good_contract_capture(
+                        &app,
+                        width,
+                        height,
+                        &format!("{kind:?}-{expected}"),
+                    );
+                    assert!(
+                        text.contains("Service health") && text.contains(expected),
+                        "{kind:?}: {text}"
+                    );
+                    assert!(
+                        !text.contains("Fallback")
+                            && !text.contains("NaN")
+                            && !text.contains("Zero"),
+                        "{text}"
+                    );
+                }
+            }
         }
     }
 
@@ -1205,6 +1276,10 @@ pub(super) mod tests {
                     let _ = draw_ui(frame, &app.view());
                 })
                 .unwrap();
+            if value.is_none() {
+                let cell = terminal.backend().buffer().cell((3, 7)).unwrap();
+                assert_eq!(cell.bg, app.view().theme.background);
+            }
             (terminal_text(&terminal), terminal)
         };
         let capture = |terminal: &Terminal<TestBackend>, name: &str, viewport: (u16, u16)| {
@@ -1255,7 +1330,10 @@ pub(super) mod tests {
         capture(&terminal, "gauge-numeric", (80, 24));
 
         let (no_series, terminal) = render(None, false, Some("n/a"), 0.0, (80, 24));
-        assert!(no_series.contains("0.00 (No data)"), "{no_series}");
+        assert!(
+            no_series.contains("No data") && !no_series.contains("0.00"),
+            "{no_series}"
+        );
         capture(&terminal, "gauge-no-series", (80, 24));
 
         let (narrow, terminal) = render(None, true, Some("n/a"), 0.0, (60, 20));

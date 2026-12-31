@@ -192,7 +192,7 @@ legend. See the [supported expressions](docs/grafana-compatibility.md#display-na
 - **Units** distinguish bit and byte rates, binary and decimal scales, and
   pre-scaled data sizes. See [data and duration units](docs/grafana-compatibility.md#data-and-duration-units).
 - **[Numeric range mappings](docs/grafana-compatibility.md#numeric-mappings)** use inclusive bounds and the first matching
-  entry. Regex, special values and mapping colors remain open.
+  entry.
 - **Interactive variables** support filtering, multiple selections, All and
   dependent queries for dashboard-level query and custom variables. Press
   `V` to open the [picker](docs/keyboard-and-mouse.md#variable-picker).
@@ -240,7 +240,7 @@ This is the main backlog, ordered by Grafana parity domain.
 |---|---|---|---|---|
 | **Broader unit formatting** | `fieldConfig.defaults.unit` | Extends the shipped common-unit subset to more Grafana units | 🟡 | 🔶 Partial |
 | **Additional no-value coverage** | `fieldConfig.defaults.noValue` | Audit remaining gaps after the 0.1.18 Gauge null-value fix | 🟢 | 📋 |
-| **Value mappings** | `fieldConfig.defaults.mappings` | Exact values and numeric ranges render mapped text | 🟡 | 🔶 Partial |
+| **Value mappings** | `fieldConfig.defaults.mappings` | Exact values and numeric ranges render mapped text. [Null and NaN labels](docs/grafana-compatibility.md#null-and-nan-mappings) are in development | 🟡 | 🔶 Partial |
 | **Numeric range labels** | `fieldConfig.defaults.mappings` with `type: range` | Labels bounded and open-ended intervals in declaration order | 🟡 | ✅ |
 | **Display names** | `fieldConfig.defaults.displayName` | Literal text and selected `__field` expressions are supported | 🟡 | 🔶 Partial |
 | **Color mode subset** | `fieldConfig.defaults.color` | Honors configured color intent where terminal rendering permits | 🟡 | 📋 |
@@ -355,7 +355,7 @@ Goal: imported dashboards should be more readable and less silently degraded.
 
 | Item | Why it belongs here | Complexity | Status |
 |---|---|---|---|
-| Value mappings | Exact and range text mappings are implemented. Special values, regex and colors remain | 🟡 | 🔶 Partial |
+| Value mappings | Exact and range text mappings are implemented. Null and NaN labels are in development. Regex and colors remain | 🟡 | 🔶 Partial |
 | Broader unit formatting | Expands the shipped common-unit subset to more Grafana dashboards | 🟡 | 🔶 Partial |
 | Additional no-value coverage | Completes the shipped fallback behavior where terminal rendering can use it | 🟢 | 📋 |
 | Hidden targets | Prevents helper queries from appearing as normal series | 🟢 | ✅ |
@@ -429,7 +429,7 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 ## Best Next Steps
 
-These are candidates for the next cycle. Each can ship independently.
+These priorities include work in development. Each can ship independently.
 
 - Honor Grafana’s variable sort order so long lists of instances are easier to scan.
 - Support labels for null and NaN values alongside numeric mappings.

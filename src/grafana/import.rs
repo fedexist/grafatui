@@ -2,6 +2,7 @@ use anyhow::Result;
 
 use super::result::ImportedDashboard;
 use super::{ImportDiagnostic, model};
+use crate::dashboard::panel::{MappingMatch, ValueMapping};
 use crate::dashboard::{DashboardSpec, PanelSpec};
 
 pub(super) fn finish(dashboard: model::Dashboard) -> Result<ImportedDashboard> {
@@ -224,7 +225,7 @@ fn import_panel(
             out.diagnostics.push(ImportDiagnostic::new(
                 "ignored_field",
                 path,
-                "`fieldConfig.defaults.mappings` contains unsupported entries; expected exact numeric or range mappings with text",
+                "`fieldConfig.defaults.mappings` contains unsupported entries. Grafatui accepts exact numeric or range mappings and special mappings for null, nan or null+nan. Each result needs text.",
             ));
         }
         graph_options = graph_options_from_custom(defaults.custom.as_ref());
@@ -356,23 +357,32 @@ fn import_layout_nodes(
     Ok(items)
 }
 
-fn range_mapping(options: &serde_json::Value) -> Option<crate::dashboard::panel::ValueMapping> {
+fn range_match(options: &serde_json::Value) -> Option<MappingMatch> {
     let bound = |key: &str, fallback| match options.get(key) {
         None | Some(serde_json::Value::Null) => Some(fallback),
         Some(number) => number.as_f64().filter(|n| n.is_finite()),
     };
     let from = bound("from", f64::NEG_INFINITY)?;
     let to = bound("to", f64::INFINITY)?;
-    let text = options.get("result")?.get("text")?.as_str()?;
-    (from <= to).then(|| crate::dashboard::panel::ValueMapping {
-        range: from..=to,
-        text: text.to_owned(),
-    })
+    (from <= to).then_some(MappingMatch::Range(from..=to))
 }
 
-fn parse_value_mappings(
-    raw: Option<&serde_json::Value>,
-) -> (Vec<crate::dashboard::panel::ValueMapping>, bool) {
+fn result_mapping(kind: &str, options: &serde_json::Value) -> Option<ValueMapping> {
+    let matcher = match kind {
+        "range" => range_match(options)?,
+        "special" => match options.get("match")?.as_str()? {
+            "null" => MappingMatch::Null,
+            "nan" => MappingMatch::NaN,
+            "null+nan" => MappingMatch::NullAndNaN,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let text = options.get("result")?.get("text")?.as_str()?.to_owned();
+    Some(ValueMapping { matcher, text })
+}
+
+fn parse_value_mappings(raw: Option<&serde_json::Value>) -> (Vec<ValueMapping>, bool) {
     let Some(raw) = raw else {
         return (Vec::new(), true);
     };
@@ -384,8 +394,8 @@ fn parse_value_mappings(
     let mut fully_supported = true;
     for entry in entries {
         let kind = entry.get("type").and_then(serde_json::Value::as_str);
-        if kind == Some("range") {
-            if let Some(mapping) = entry.get("options").and_then(range_mapping) {
+        if let Some(kind @ ("range" | "special")) = kind {
+            if let Some(mapping) = result_mapping(kind, &entry["options"]) {
                 mappings.push(mapping);
             } else {
                 fully_supported = false;
@@ -414,8 +424,8 @@ fn parse_value_mappings(
                 .map(str::to_owned);
             match (value, text) {
                 (Some(value), Some(text)) => {
-                    mappings.push(crate::dashboard::panel::ValueMapping {
-                        range: value..=value,
+                    mappings.push(ValueMapping {
+                        matcher: MappingMatch::Range(value..=value),
                         text,
                     });
                 }

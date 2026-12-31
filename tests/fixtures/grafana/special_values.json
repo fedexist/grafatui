@@ -1,0 +1,19 @@
+{
+  "title": "Special values",
+  "panels": [{
+    "title": "Service health",
+    "type": "stat",
+    "targets": [{"expr": "up"}],
+    "fieldConfig": {
+      "defaults": {
+        "noValue": "Fallback",
+        "mappings": [
+          {"type": "value", "options": {"0": {"text": "Zero"}}},
+          {"type": "special", "options": {"match": "null", "result": {"text": "Offline"}}},
+          {"type": "special", "options": {"match": "nan", "result": {"text": "Invalid"}}},
+          {"type": "special", "options": {"match": "null+nan", "result": {"text": "Unknown"}}}
+        ]
+      }
+    }
+  }]
+}

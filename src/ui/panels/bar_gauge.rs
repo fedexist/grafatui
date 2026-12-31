@@ -32,20 +32,7 @@ pub(super) fn render_bar_gauge(
 
     let scale = 1000.0;
 
-    // Map intermediate valid series
-    let mut valid_series: Vec<_> = p
-        .data
-        .series
-        .iter()
-        .filter(|s| p.series_visible(s) && s.value.is_some())
-        .collect();
-
-    // Sort descending safely
-    valid_series.sort_by(|a, b| {
-        let v_a = a.value.unwrap_or(0.0);
-        let v_b = b.value.unwrap_or(0.0);
-        v_b.partial_cmp(&v_a).unwrap_or(std::cmp::Ordering::Equal)
-    });
+    let mut valid_series = p.bar_gauge_series();
 
     // Truncate based on area width
     let max_bars = (area.width / 4).saturating_sub(1).max(1) as usize;
@@ -53,13 +40,19 @@ pub(super) fn render_bar_gauge(
 
     let mut bars = Vec::with_capacity(valid_series.len());
 
-    for s in valid_series {
-        let v = s.value.unwrap();
-        let text_value = p.spec.display.format_value(Some(v));
+    let mut missing_labels = Vec::new();
+    for (index, s) in valid_series.into_iter().enumerate() {
+        let v = s.finite_value();
+        let text_value = p.spec.display.format_value(s.value);
+        if v.is_none() {
+            missing_labels.push((index, text_value.clone()));
+        }
         max_label_len = max_label_len.max(s.label().len()).max(text_value.len());
-        let color = p.get_color_for_value(v).unwrap_or(theme.palette[0]);
+        let color = v
+            .and_then(|v| p.get_color_for_value(v))
+            .unwrap_or(theme.palette[0]);
         let bar = Bar::default()
-            .value((v * scale) as u64)
+            .value((v.unwrap_or_default() * scale) as u64)
             .text_value(text_value)
             .label(Line::from(s.label()))
             .style(Style::default().fg(color))
@@ -87,4 +80,14 @@ pub(super) fn render_bar_gauge(
         .bar_gap(1);
 
     frame.render_widget(bar_chart, area);
+
+    // Ratatui omits text on zero-height bars. Keep the track empty and draw
+    // the mapped value above the series name.
+    if area.height >= 2 {
+        for (index, text) in missing_labels {
+            let x = area.x + index as u16 * (bar_width + 1);
+            let rect = Rect::new(x, area.bottom() - 2, bar_width, 1).intersection(area);
+            frame.render_widget(Paragraph::new(text).centered().fg(theme.text), rect);
+        }
+    }
 }

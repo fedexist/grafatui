@@ -194,8 +194,8 @@ share these settings. Field overrides are unsupported.
 | `min`, `max` | Set graph bounds, gauge limits and the range for percentage thresholds. |
 | `unit` | Supports [data and duration units](#data-and-duration-units), percentages, operations and request rates. Unknown units use compact SI notation. |
 | `decimals` | Controls precision in values, axes, legends and exports. |
-| `mappings` | Numeric [value and range mappings](grafana-dashboard-import.md#value-mappings) change text in stats, gauges, bar gauges, tables, graph legends and exports. Regex and special-value mappings produce warnings. Mapping colors are ignored. |
-| `noValue` | Replaces null stat, gauge and table values. Empty panels still show `No data`. |
+| `mappings` | [Value mappings](grafana-dashboard-import.md#value-mappings) change text in stats, gauges, bar gauges, tables, graph legends and exports. Grafatui ignores mapping colors. |
+| `noValue` | Replaces unmapped null values in stats, gauges and tables. Empty panels still show `No data`. |
 | `color` | Grafatui uses the theme palette. |
 | `displayName` | Literal text or a supported expression changes the label in the terminal and exports without changing series identity. |
 
@@ -208,6 +208,17 @@ label for 10. Both endpoints are inclusive. Omit an endpoint or set it to
 
 The label changes only the displayed text. Sorting, thresholds and graph
 axes still use the original number.
+
+### Null and NaN mappings
+
+In development after v0.1.20, Grafatui supports three `special` matches.
+Use `null` for a series with no usable value, `nan` for a numeric NaN
+or `null+nan` for either. The first match takes precedence over `noValue`.
+A query that returns no series still shows `No data`.
+
+For samples `2, 4, NaN`, `last` displays the NaN label and `lastNotNull`
+returns `4`. The mean is `3`. If every sample is NaN, `lastNotNull`
+produces a null value. Gauges show the mapped label without any fill.
 
 ### Data and duration units
 
