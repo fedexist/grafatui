@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://crates.io/crates/grafatui"><img src="https://img.shields.io/crates/v/grafatui.svg" alt="Crates.io"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue.svg" alt="Apache 2.0 license"></a>
+  <a href="https://cli.masoko.net/tools/grafatui/"><img src="https://cli.masoko.net/badge/grafatui.svg" alt="grafatui on The Terminal Index"></a>
 </p>
 
 <p align="center">
