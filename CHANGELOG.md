@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.1.21] - 2026-12-31
+
+### ⛰️  Features
+
+- Honor Grafana query variable sorting in Classic and V2 dashboards ([de4a352](https://github.com/fedexist/grafatui/commit/de4a352d47a373837bfadd38f7d402fc773af984))
+
+### 📚 Documentation
+
+- Add Terminal Index badge ([db390fe](https://github.com/fedexist/grafatui/commit/db390fe541081b57df3ce25bbc8dd703dc848880))
+- Align roadmap, compatibility guide and README with v0.1.20 ([47eea01](https://github.com/fedexist/grafatui/commit/47eea016da29d6397748e646c81f5ec114ed0868))
+
+
 ## [0.1.20] - 2026-12-16
 
 ### ⛰️  Features
