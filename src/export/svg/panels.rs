@@ -19,7 +19,7 @@
 use super::graph::render_sparkline;
 use super::primitives::{LineStyle, PlotRect, color_hex, draw_line, write_rect, write_text};
 use super::{CELL_HEIGHT, FONT_SIZE, SMALL_FONT_SIZE};
-use crate::app::{DashboardView, PanelRuntime, SeriesView};
+use crate::app::{DashboardView, PanelRuntime};
 use crate::ui;
 use ratatui::style::Color;
 
@@ -80,18 +80,25 @@ pub(crate) fn render_gauge_panel(
     rect: PlotRect,
     out: &mut String,
 ) {
-    let Some((series, value)) = first_visible_value(panel) else {
+    let Some(series) = panel.gauge_series() else {
         render_no_data(app, rect, out);
         return;
     };
 
+    let value = series.finite_value();
     let min = panel.spec.min.unwrap_or(0.0);
     let max = panel
         .spec
         .max
-        .unwrap_or(if value > 100.0 { value * 1.2 } else { 100.0 });
-    let ratio = value_ratio(value, min, max);
-    let color = value_color(app, panel, value);
+        .unwrap_or_else(|| value.filter(|v| *v > 100.0).map_or(100.0, |v| v * 1.2));
+    let ratio = value.map_or(0.0, |v| value_ratio(v, min, max));
+    let color = value
+        .map(|v| value_color(app, panel, v))
+        .unwrap_or_else(|| color_hex(app.theme.text, "#e6e6e6"));
+    let mut label = panel.spec.display.format_value(series.value);
+    if value.is_some() {
+        label.push_str(&format!(" ({:.0}%)", ratio * 100.0));
+    }
     let text = color_hex(app.theme.text, "#e6e6e6");
     let track = color_hex(Color::DarkGray, "#444444");
     let gauge = PlotRect {
@@ -120,11 +127,7 @@ pub(crate) fn render_gauge_panel(
         out,
         rect.left + rect.width / 2.0,
         gauge.top + 18.0,
-        &format!(
-            "{} ({:.0}%)",
-            panel.spec.display.format_value(Some(value)),
-            ratio * 100.0
-        ),
+        &label,
         "#ffffff",
         "middle",
         FONT_SIZE,
@@ -155,15 +158,7 @@ pub(crate) fn render_bar_gauge_panel(
     rect: PlotRect,
     out: &mut String,
 ) {
-    let mut values = panel
-        .data
-        .series
-        .iter()
-        .filter(|series| panel.series_visible(series))
-        .filter_map(|series| series.value.map(|value| (series, value)))
-        .collect::<Vec<_>>();
-    values.sort_by(|(_, a), (_, b)| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
-
+    let values = panel.bar_gauge_series();
     if values.is_empty() {
         render_no_data(app, rect, out);
         return;
@@ -171,7 +166,7 @@ pub(crate) fn render_bar_gauge_panel(
 
     let max_value = values
         .iter()
-        .filter_map(|(_, value)| value.is_finite().then_some(*value))
+        .filter_map(|s| s.finite_value())
         .fold(0.0_f64, f64::max)
         .max(1.0);
     let row_height = 22.0;
@@ -181,10 +176,11 @@ pub(crate) fn render_bar_gauge_panel(
     let text = color_hex(app.theme.text, "#e6e6e6");
     let track = color_hex(Color::DarkGray, "#444444");
 
-    for (row, (series, value)) in values.into_iter().take(max_rows).enumerate() {
+    for (row, series) in values.into_iter().take(max_rows).enumerate() {
         let y = rect.top + row as f64 * row_height + 15.0;
-        let ratio = (value / max_value).clamp(0.0, 1.0);
-        let color = value_color(app, panel, value);
+        let value = series.finite_value();
+        let ratio = value.map_or(0.0, |v| (v / max_value).clamp(0.0, 1.0));
+        let color = value.map_or_else(|| text.clone(), |v| value_color(app, panel, v));
         write_text(
             out,
             rect.left + 4.0,
@@ -215,7 +211,7 @@ pub(crate) fn render_bar_gauge_panel(
             out,
             track_rect.right() + 8.0,
             y,
-            &panel.spec.display.format_value(Some(value)),
+            &panel.spec.display.format_value(series.value),
             &color,
             "start",
             SMALL_FONT_SIZE,
@@ -408,15 +404,6 @@ pub(crate) fn render_heatmap_panel(
             );
         }
     }
-}
-
-pub(crate) fn first_visible_value(panel: &PanelRuntime) -> Option<(&SeriesView, f64)> {
-    panel
-        .data
-        .series
-        .iter()
-        .filter(|series| panel.series_visible(series))
-        .find_map(|series| series.value.map(|value| (series, value)))
 }
 
 pub(crate) fn value_color(app: &DashboardView<'_>, panel: &PanelRuntime, value: f64) -> String {

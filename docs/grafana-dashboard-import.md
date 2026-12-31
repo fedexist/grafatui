@@ -114,11 +114,11 @@ endpoint with the current start/end window and an optional metric selector.
 
 ## Value Mappings
 
-Grafatui imports numeric `value` and `range` mappings whose results contain
-text. Mapped text is used by Stat, Gauge, BarGauge, Table, graph legends, and
-SVG/PNG exports. The underlying numeric value remains unchanged for sorting,
-scaling, thresholds, sparklines, and graph axes; an unmatched value continues
-through the normal unit and decimal formatter.
+Grafatui imports numeric `value` and `range` mappings and selected `special`
+mappings whose results contain text. Stats, gauges, bar gauges, tables,
+graph legends and SVG/PNG exports show the mapped text. Sorting, scaling,
+thresholds, sparklines and graph axes use the original number. Unmatched
+numbers keep their usual units and decimal precision.
 
 Grafatui uses the first match, even if an exact value and a range both match.
 A range includes both endpoints. If you omit an endpoint or set it to `null`,
@@ -132,9 +132,18 @@ For example, the following mapping includes both 0 and 1.
 Grafatui warns if the lower bound exceeds the upper bound or if a bound
 is not a number. It still applies valid entries.
 
-Grafatui ignores mapping colors and warns about unsupported mapping types,
-such as regular expressions and special values. Panels that support `noValue`
-use it for null values.
+To label a ratio that evaluates to NaN, add a `special` mapping.
+
+```json
+{"type":"special","options":{"match":"nan","result":{"text":"Undefined"}}}
+```
+
+Use `null` for missing values or `null+nan` to give both the same label.
+See [null and NaN mappings](grafana-compatibility.md#null-and-nan-mappings)
+for how the calculation affects the result.
+
+Grafatui ignores mapping colors and warns about unsupported mappings,
+including regular expressions, booleans and empty strings.
 
 ## Import Diagnostics
 

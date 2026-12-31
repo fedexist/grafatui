@@ -1205,7 +1205,7 @@ mod tests {
             let mut app = test_app_with_panel_type(panel_type);
             app.panels[0].spec_mut().display.value_mappings =
                 vec![crate::dashboard::panel::ValueMapping {
-                    range: 1.0..=1.0,
+                    matcher: crate::dashboard::panel::MappingMatch::Range(1.0..=1.0),
                     text: "Healthy".to_string(),
                 }];
             app.panels[0].data.series[0].value = Some(1.0);
@@ -1214,6 +1214,48 @@ mod tests {
 
             assert!(svg.contains("Healthy"), "{panel_type:?}: {svg}");
             assert_eq!(app.panels[0].data.series[0].value, Some(1.0));
+        }
+    }
+
+    #[test]
+    fn special_values_distinguish_null_nan_and_empty_panels() {
+        let dashboard = crate::grafana::load_grafana_dashboard(std::path::Path::new(
+            "tests/fixtures/grafana/special_values.json",
+        ))
+        .unwrap();
+        let display = &dashboard.spec.panels[0].display;
+        for kind in [
+            PanelType::Stat,
+            PanelType::Gauge,
+            PanelType::BarGauge,
+            PanelType::Table,
+            PanelType::Graph,
+        ] {
+            for (value, expected) in [
+                (None, "Offline"),
+                (Some(f64::NAN), "Invalid"),
+                (None, "No data"),
+            ] {
+                if expected == "No data" && !matches!(kind, PanelType::Stat | PanelType::Gauge) {
+                    continue;
+                }
+
+                let mut app = test_app_with_panel_type(kind);
+                app.panels[0].spec_mut().display = display.clone();
+                if expected == "No data" {
+                    app.panels[0].data.series.clear();
+                } else {
+                    app.panels[0].data.series[0].value = value;
+                }
+                let svg = render_svg(&app.view(), Rect::new(0, 0, 100, 40));
+                assert!(svg.contains(expected), "{kind:?}: {expected}");
+                assert!(
+                    !svg.contains("NaN")
+                        && !svg.contains("Zero")
+                        && !svg.contains("Fallback")
+                        && !svg.contains("(0%)")
+                );
+            }
         }
     }
 

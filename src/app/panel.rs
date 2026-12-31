@@ -149,6 +149,33 @@ impl PanelRuntime {
         self.view.series_visible(series)
     }
 
+    /// Prefer a usable measurement, retaining a label when every sample is missing.
+    pub(crate) fn gauge_series(&self) -> Option<&SeriesView> {
+        self.data
+            .series
+            .iter()
+            .filter(|s| self.series_visible(s))
+            .min_by_key(|s| s.finite_value().is_none())
+    }
+
+    /// Keep mapped missing values after the numeric bars, in source order.
+    pub(crate) fn bar_gauge_series(&self) -> Vec<&SeriesView> {
+        let show_null = self.spec.display.mapped_text(None).is_some();
+        let mut series: Vec<_> = self
+            .data
+            .series
+            .iter()
+            .filter(|s| self.series_visible(s))
+            .filter(|s| s.value.is_some() || show_null)
+            .collect();
+        series.sort_by(|a, b| {
+            b.finite_value()
+                .partial_cmp(&a.finite_value())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        series
+    }
+
     /// Identity of the scrollable body currently rendered for this panel.
     pub(crate) fn body_identity(&self) -> super::panel_scroll::PanelBodyIdentity {
         use super::panel_scroll::PanelBodyIdentity;
@@ -247,6 +274,9 @@ impl PanelRuntime {
     }
 
     pub(crate) fn get_color_for_value(&self, val: f64) -> Option<Color> {
+        if !val.is_finite() {
+            return None;
+        }
         let thresholds = self.spec.thresholds.as_ref()?;
 
         let mut matched_color = None;
@@ -314,7 +344,13 @@ pub(crate) fn reduce_values(values: &[(f64, String)], calc: SummaryCalc) -> Opti
             .filter(|number| number.is_finite())
     };
     match calc {
-        SummaryCalc::Last => values.last().and_then(|(_, value)| finite(value)),
+        // Last preserves NaN for display mappings. Aggregates use finite samples only.
+        SummaryCalc::Last => values
+            .last()?
+            .1
+            .parse::<f64>()
+            .ok()
+            .filter(|v| !v.is_infinite()),
         SummaryCalc::LastNotNull => values.iter().rev().find_map(|(_, value)| finite(value)),
         SummaryCalc::Min => values
             .iter()
@@ -371,6 +407,10 @@ pub(crate) struct SeriesView {
 }
 
 impl SeriesView {
+    pub(crate) fn finite_value(&self) -> Option<f64> {
+        self.value.filter(|v| v.is_finite())
+    }
+
     pub(crate) fn label(&self) -> &str {
         self.display_name.as_deref().unwrap_or(&self.name)
     }
@@ -446,7 +486,46 @@ mod tests {
     }
 
     #[test]
+    fn gauges_prioritize_finite_values_and_keep_mapped_missing_series() {
+        let mut panel = test_runtime("Service health");
+        let series = |name: &str, value| SeriesView {
+            name: name.into(),
+            value,
+            display_name: None,
+            query_index: 0,
+            points: vec![],
+        };
+        panel.data.series = vec![
+            series("missing", None),
+            series("invalid", Some(f64::NAN)),
+            series("zero", Some(0.0)),
+            series("high", Some(42.0)),
+        ];
+        assert_eq!(panel.gauge_series().unwrap().label(), "zero");
+        let labels = |panel: &PanelRuntime| {
+            panel
+                .bar_gauge_series()
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&panel), ["high", "zero", "invalid"]);
+        panel
+            .spec_mut()
+            .display
+            .value_mappings
+            .push(crate::dashboard::panel::ValueMapping {
+                matcher: crate::dashboard::panel::MappingMatch::NullAndNaN,
+                text: "Unknown".into(),
+            });
+        assert_eq!(labels(&panel), ["high", "zero", "missing", "invalid"]);
+    }
+
+    #[test]
     fn summary_reduction_handles_empty_and_long_raw_series() {
+        let nan = vec![(0.0, "NaN".to_string())];
+        assert!(reduce_values(&nan, SummaryCalc::Last).is_some_and(f64::is_nan));
+        assert_eq!(reduce_values(&nan, SummaryCalc::LastNotNull), None);
         let empty = vec![(0.0, "NaN".to_string()), (1.0, "bad".to_string())];
         for calc in [
             SummaryCalc::Last,
