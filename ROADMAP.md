@@ -8,11 +8,11 @@ oriented around two priorities:
 2. **User-visible product value** - parity work should make real dashboards
    easier to read, debug, and share.
 
-> **Current release**: 0.1.19 · **Status**: Active development, pre-1.0
+> **Current release** [0.1.20](https://github.com/fedexist/grafatui/releases/tag/v0.1.20) · Active development, pre-1.0
 
 **Legend**:
 - 🟢 Low complexity · 🟡 Medium complexity · 🔴 High complexity
-- ✅ Shipped · 🔜 Up next · 📋 Planned · 💡 Exploring
+- ✅ Shipped · 🔶 Partial · 📋 Planned · 💡 Exploring
 
 ---
 
@@ -26,6 +26,7 @@ These features are shipped and available today:
 | Import | **Grafana JSON import** | Load exported dashboards from local JSON files |
 | Import | **24-column grid layout** | Faithful reproduction of Grafana's `gridPos` positioning |
 | Variables | **Template variables** | `$var` / `${var}` substitution with CLI and config overrides |
+| Variables | **Variable picker** | Press `V` to filter and select dashboard query and custom variables, including multiple values and All |
 | Variables | **Dynamic Prometheus variables** | Query-backed variables using `label_values(...)` and `query_result(...)` |
 | Variables | **PromQL built-ins** | `$__interval`, `$__interval_ms`, `$__range`, `$__range_s`, `$__range_ms`, `$__rate_interval` |
 | Queries | **Multiple targets per panel** | Multiple PromQL expressions render as separate series |
@@ -53,7 +54,8 @@ These features are shipped and available today:
 | Field config | **Field min/max bounds** | `fieldConfig.defaults.min` / `max` for graph y-axis bounds, gauge scaling, and percentage thresholds |
 | Field config | **Display formatting subset** | Common `unit` values, `decimals`, and `noValue` for supported panel values, axes, legends, and exports |
 | Field config | **Display names** | Classic and V2 dashboards can use literal text and supported `__field` expressions for series labels in the TUI and exports |
-| Field config | **Exact numeric value mappings** | Imported Classic/V2 values render mapped text in supported panels and exports; other mapping kinds produce diagnostics |
+| Field config | **Data units** | Grafatui distinguishes bits from bytes, decimal from binary prefixes and pre-scaled data sizes |
+| Field config | **Numeric mappings** | Exact values and inclusive ranges display labels in supported panels and exports. The first match wins. |
 | Export | **SVG/PNG snapshots** | Export the visible dashboard to SVG, PNG, or both |
 | Export | **Recording frame bundles** | Changed-frame recordings with manifest metadata and frame caps |
 | Config | **Config file** | TOML-based persistent configuration |
@@ -112,10 +114,7 @@ difference between readable latency/cache panels and raw float noise.
 
 ---
 
-## Recent Releases and Proposed Next Slice
-
-The next release stays within the `0.1.x` line. Each feature remains a focused,
-reviewable slice that preserves current defaults and can ship independently.
+## Recent Releases
 
 | Release | Focus | Outcome |
 |---|---|---|
@@ -124,6 +123,7 @@ reviewable slice that preserves current defaults and can ship independently.
 | **0.1.17** ✅ | Value mappings | Released: exact numeric mappings render consistently across supported panels |
 | **0.1.18** ✅ | Multiple dashboards and summary accuracy | Released: multiple input files, concurrent top-level tabs, Gauge null-value correction, and single-calculation `reduceOptions` |
 | **0.1.19** ✅ | Dashboard readability | Released display-name templates for Classic and V2 dashboards in the TUI and exports |
+| **0.1.20** ✅ | Interactive variables and field formatting | Switch variables in the terminal, label numeric ranges and preserve Grafana unit scales |
 
 ### 0.1.15 - Secure Connectivity (released)
 
@@ -147,16 +147,16 @@ secret-safe errors.
   resolving later variables, and refresh dependent variables in order.
 - Keep `label_values(...)` requests bounded and preserve scoped row/tab
   variables, repeats, and conditional rendering.
-- Partially port the fork's variable semantics, excluding its background
-  refresh coupling. The picker was deferred to a later release.
+- Port the fork's variable semantics without coupling them to background
+  refresh. The interactive picker followed in 0.1.20.
 
 **Exit criteria:** refresh modes and dependency ordering have fixture coverage;
 one failed variable cannot invalidate otherwise usable dashboard state.
 
 ### 0.1.17 - Value Mappings (released)
 
-- Support exact numeric `value` mappings with mapped text; defer range, regex,
-  special-value, and mapping-color behavior.
+- Support exact numeric `value` mappings with mapped text. Numeric ranges
+  followed in 0.1.20.
 - Preserve raw numeric values for calculations and apply mapped text only at
   the display layer.
 - Use one mapping path across Stat, Gauge, BarGauge, Table, applicable legends,
@@ -187,20 +187,15 @@ label appears in the TUI and exports without changing series identity.
 Unsupported expressions produce an import diagnostic and preserve the original
 legend. See the [supported expressions](docs/grafana-compatibility.md#display-names).
 
-### In development since 0.1.19
+### 0.1.20 - Interactive Variables and Field Formatting (released)
 
 - **Units** distinguish bit and byte rates, binary and decimal scales, and
   pre-scaled data sizes. See [data and duration units](docs/grafana-compatibility.md#data-and-duration-units).
-- **Numeric range mappings** use inclusive bounds and the first matching
+- **[Numeric range mappings](docs/grafana-compatibility.md#numeric-mappings)** use inclusive bounds and the first matching
   entry. Regex, special values and mapping colors remain open.
 - **Interactive variables** support filtering, multiple selections, All and
   dependent queries for dashboard-level query and custom variables. Press
   `V` to open the [picker](docs/keyboard-and-mouse.md#variable-picker).
-
-**Release gate:** Classic and V2 fixtures, unsupported-setting diagnostics,
-render-buffer and export assertions, full tests, strict linting, and updated
-compatibility notes. Existing dashboards without these fields must keep their
-current behavior.
 
 ### Continuous Maintenance
 
@@ -246,7 +241,7 @@ This is the main backlog, ordered by Grafana parity domain.
 | **Broader unit formatting** | `fieldConfig.defaults.unit` | Extends the shipped common-unit subset to more Grafana units | 🟡 | 🔶 Partial |
 | **Additional no-value coverage** | `fieldConfig.defaults.noValue` | Audit remaining gaps after the 0.1.18 Gauge null-value fix | 🟢 | 📋 |
 | **Value mappings** | `fieldConfig.defaults.mappings` | Exact values and numeric ranges render mapped text | 🟡 | 🔶 Partial |
-| **Numeric range mappings** | `fieldConfig.defaults.mappings` with `type: range` | Adds mapped text for bounded numeric intervals | 🟡 | 🔶 Partial |
+| **Numeric range labels** | `fieldConfig.defaults.mappings` with `type: range` | Labels bounded and open-ended intervals in declaration order | 🟡 | ✅ |
 | **Display names** | `fieldConfig.defaults.displayName` | Literal text and selected `__field` expressions are supported | 🟡 | 🔶 Partial |
 | **Color mode subset** | `fieldConfig.defaults.color` | Honors configured color intent where terminal rendering permits | 🟡 | 📋 |
 | **Field overrides subset** | `fieldConfig.overrides` | Per-series units/names/colors for common matcher types | 🔴 | 💡 |
@@ -280,7 +275,7 @@ This is the main backlog, ordered by Grafana parity domain.
 | **Multi-value variables** | `templating.list[].multi` | Imported dashboards can query multiple instances/jobs | 🟡 | 🔶 Partial |
 | **Include-all variables** | `templating.list[].includeAll` | Grafana "All" semantics work more predictably | 🟡 | 🔶 Partial |
 | **Variable option sorting** | `templating.list[].sort` | Deterministic variable values from Prometheus | 🟢 | 📋 |
-| **Variable picker UI** | `templating.list[].options` | Users can switch variable values without restarting | 🟡 | 🔶 Partial |
+| **Dashboard variable picker** | Query and custom variables | Filter options and apply changes without restarting | 🟡 | ✅ |
 | **Format modifiers** | `${var:regex}`, `${var:pipe}`, `${var:csv}` | Common Grafana PromQL templates import correctly | 🟡 | 🔶 Partial |
 | **Datasource-aware variables** | `templating.list[].datasource` | Foundation for multi-source dashboards | 🔴 | 💡 |
 
@@ -434,24 +429,23 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 ## Best Next Steps
 
-Recommended order for the next focused development cycle:
+These are candidates for the next cycle. Each can ship independently.
 
-1. Use Classic and V2 dashboards to test unit formatting and numeric ranges.
-   Make sure that formatting leaves raw values and queries unchanged.
-2. Design and review each slice separately, then implement it in its own PR
-   with importer, TUI, export, diagnostic, and regression coverage.
-3. Defer any slice whose behavior or verification is not ready; do not hold a
-   completed slice hostage to the rest of the bundle.
-4. Update the compatibility matrix with each merged subset, then review the
-   generated release changelog and assets for the next release.
-5. Keep auditing fork features individually, reusing code only where it meets
-   current quality and compatibility requirements.
+- Honor Grafana’s variable sort order so long lists of instances are easier to scan.
+- Support labels for null and NaN values alongside numeric mappings.
+- Respect legend visibility and show requested calculations such as min, max and mean.
+- Preserve configured series colors where the terminal supports them.
+
+Review each feature independently. Check Classic and V2 fixtures, import
+diagnostics, terminal rendering and exports. Keep existing defaults for
+dashboards that omit the new settings. Run the full tests and strict lint
+checks, then update the compatibility guide before release.
 
 ---
 
 ## How to Contribute
 
-If you'd like to help, the best starting points are items marked 🔜 and 🟢.
+For a first contribution, look for planned items marked 🟢 for low complexity.
 Roadmap items are especially useful when PRs include:
 
 - A small Grafana JSON fixture that demonstrates the supported field.

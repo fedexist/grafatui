@@ -27,6 +27,7 @@
 <p align="center">
   <kbd>j</kbd> <kbd>k</kbd> Navigate &nbsp;
   <kbd>f</kbd> Fullscreen &nbsp;
+  <kbd>V</kbd> Variables &nbsp;
   <kbd>v</kbd> Inspect &nbsp;
   <kbd>q</kbd> Quit
 </p>
@@ -73,7 +74,7 @@ grafatui --grafana-json dashboard.json
 ## Features
 
 - **Run PromQL queries** directly against Prometheus for a single instant or a time range.
-- **Import Grafana dashboards** and override variables, expand nested rows and switch tabs.
+- **Import Grafana dashboards** and switch between instances or jobs without restarting Grafatui.
 - **Choose a theme** for time series, stats, gauges, bar gauges, tables and heatmaps.
 - **Inspect metrics** with the keyboard or mouse. Search panels, zoom in and compare values.
 - **Overlay events** from a JSONL file or command to mark deployments and rollbacks on charts.
@@ -84,8 +85,17 @@ grafatui --grafana-json dashboard.json
 Grafatui reads the layout and queries from your dashboard file. Once you
 have the export, you can work without a connection to Grafana.
 
-If your dashboard defines an `instance` variable, use `--var` to focus on one
-server. This example shows the last hour in the demo’s Dracula theme.
+### Switch between servers
+
+Press uppercase `V` in normal mode to open the [variable picker](https://fedexist.github.io/grafatui/keyboard-and-mouse.html#variable-picker).
+It lists query and custom variables for the active dashboard.
+
+If your dashboard defines `instance`, use `←` and `→` to find it. Type to filter
+the list, use `↑` and `↓` to highlight a server and press `Enter` to apply.
+For multi-select variables, use `Space` to check several servers first.
+
+To keep one server selected for the whole session, pin it with `--var`.
+The picker skips pinned variables.
 
 ```bash
 grafatui --grafana-json dashboard.json \

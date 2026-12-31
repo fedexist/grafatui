@@ -1,8 +1,9 @@
 # Grafana dashboard compatibility
 
-This guide covers development after v0.1.19. Grafatui reads exported
-dashboard files and queries **Prometheus** directly.
-Start with the file format, then check the panels and queries you use.
+Grafatui **v0.1.20** reads exported dashboard files and queries Prometheus
+directly. This release adds the [variable picker](#variables) and
+[numeric range mappings](#numeric-mappings).
+It also distinguishes [bit and byte rates](#data-and-duration-units).
 
 | Export | Support | What to check |
 |---|---|---|
@@ -151,9 +152,9 @@ See [query resolution](configuration.md#query-resolution).
 
 ## Variables
 
-Press `V` to open the [variable picker](keyboard-and-mouse.md#variable-picker)
-for dashboard query and custom variables. For multi-select variables, toggle
-choices with Space and apply them with Enter. The picker skips hidden
+Press `V` in normal mode to open the [variable picker](keyboard-and-mouse.md#variable-picker)
+for dashboard-level query and custom variables. Applying a selection refreshes
+dependent queries for the active dashboard. The picker skips hidden
 variables (`hide: 2`) and values pinned with `--var name=value` or TOML `vars`.
 
 Use `$name` or `${name}` in PromQL. For multiple choices, use a quoted regex
@@ -193,10 +194,20 @@ share these settings. Field overrides are unsupported.
 | `min`, `max` | Set graph bounds, gauge limits and the range for percentage thresholds. |
 | `unit` | Supports [data and duration units](#data-and-duration-units), percentages, operations and request rates. Unknown units use compact SI notation. |
 | `decimals` | Controls precision in values, axes, legends and exports. |
-| `mappings` | Numeric [value and range mappings](grafana-dashboard-import.md#value-mappings) change text in stats, gauges, bar gauges, tables, graph legends and exports. The first match wins. Regex and special-value mappings produce warnings. Mapping colors are ignored. |
+| `mappings` | Numeric [value and range mappings](grafana-dashboard-import.md#value-mappings) change text in stats, gauges, bar gauges, tables, graph legends and exports. Regex and special-value mappings produce warnings. Mapping colors are ignored. |
 | `noValue` | Replaces null stat, gauge and table values. Empty panels still show `No data`. |
 | `color` | Grafatui uses the theme palette. |
 | `displayName` | Literal text or a supported expression changes the label in the terminal and exports without changing series identity. |
+
+### Numeric mappings
+
+Grafatui checks mappings in order and uses the first match. If a range
+from 0 to 10 comes before an exact match for 10, the range supplies the
+label for 10. Both endpoints are inclusive. Omit an endpoint or set it to
+`null` to leave that side unbounded.
+
+The label changes only the displayed text. Sorting, thresholds and graph
+axes still use the original number.
 
 ### Data and duration units
 
