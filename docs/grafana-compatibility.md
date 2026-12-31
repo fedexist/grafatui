@@ -181,8 +181,31 @@ Dependent variables resolve in declaration order.
 
 Periodic panel refreshes do not rerun resolved variables. Grafatui keeps
 the previous selection if a refresh fails. The picker supports `options`,
-`multi` and `includeAll`. Variable-specific `datasource` and `sort` settings
-are unsupported.
+`multi` and `includeAll`. Variable-specific `datasource` settings are unsupported.
+
+### Query variable sorting
+
+In development after v0.1.20, Grafatui reads `sort` for saved and refreshed
+query options. The picker and AutoGrid repeats for **All** use the same order.
+Custom variables keep their declared order.
+
+| Order | Classic ascending / descending | V2 ascending / descending |
+|---|---|---|
+| Source order | `0` | `disabled` |
+| Alphabetical | `1` / `2` | `alphabeticalAsc` / `alphabeticalDesc` |
+| Numerical | `3` / `4` | `numericalAsc` / `numericalDesc` |
+| Case-insensitive | `5` / `6` | `alphabeticalCaseInsensitiveAsc` / `alphabeticalCaseInsensitiveDesc` |
+| Natural | `7` / `8` | `naturalAsc` / `naturalDesc` |
+
+Numerical sorting uses the first number in each label. Natural sorting
+compares every number, so `rack2-node2` comes before `rack2-node10`.
+Natural order ignores case and whitespace and can differ from Grafana's
+browser locale, especially for accents and leading zeros.
+
+After regex extraction, Grafatui keeps the first option for each value,
+then sorts by label. Missing or unknown modes preserve source order.
+Unknown modes also produce a warning. **All** stays first. A refresh
+keeps valid selections and falls back to the first option if none remain.
 
 ## Field formatting
 

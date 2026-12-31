@@ -25,6 +25,7 @@ struct RawVar {
     query: Option<RawVarQuery>,
     definition: Option<String>,
     regex: Option<String>,
+    sort: Option<Value>,
     current: Option<RawVarCurrent>,
     #[serde(rename = "allValue")]
     all_value: Option<String>,
@@ -168,7 +169,7 @@ pub(super) fn adapt(value: Value) -> Result<model::Dashboard> {
         .unwrap_or_default()
         .into_iter()
         .enumerate()
-        .map(|(index, variable)| variable.normalize(index))
+        .map(|(index, variable)| variable.normalize(index, &mut dashboard.diagnostics))
         .collect();
     dashboard.layout = normalize_layout(raw.panels.unwrap_or_default(), "panels");
     Ok(dashboard)
@@ -188,7 +189,11 @@ impl RawVar {
         (!query.is_empty()).then(|| query.to_string())
     }
 
-    fn declaration(&self, query: Option<&str>) -> Option<crate::dashboard::VariableDeclaration> {
+    fn declaration(
+        &self,
+        query: Option<&str>,
+        sort: crate::dashboard::VariableSort,
+    ) -> Option<crate::dashboard::VariableDeclaration> {
         use crate::dashboard::{
             PickerOptions, SavedSelection, VariableDeclaration, VariableOption,
         };
@@ -227,7 +232,9 @@ impl RawVar {
                 })
             })
             .collect();
-        if options.is_empty() && kind == "custom" {
+        if kind == "query" {
+            sort.apply(&mut options);
+        } else if options.is_empty() {
             options = model::custom_options(query.unwrap_or_default());
         }
         if values.is_empty()
@@ -256,10 +263,22 @@ impl RawVar {
         })
     }
 
-    fn normalize(self, index: usize) -> model::Variable {
+    fn normalize(
+        self,
+        index: usize,
+        diagnostics: &mut Vec<super::ImportDiagnostic>,
+    ) -> model::Variable {
         let query = self.query_string();
+        let sort = model::variable_sort(
+            self.sort
+                .as_ref()
+                .filter(|_| self.var_type.as_deref() == Some("query")),
+            &format!("templating.list[{index}].sort"),
+            diagnostics,
+        );
         model::Variable {
-            retained: self.declaration(query.as_deref()),
+            sort,
+            retained: self.declaration(query.as_deref(), sort),
             name: self.name,
             kind: self.var_type,
             current: self.current.map(|current| model::VariableCurrent {

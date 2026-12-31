@@ -107,6 +107,8 @@ or reset. Periodic panel refreshes do not re-run already resolved variables.
 Variables in a row or tab resolve once when that scope first becomes visible.
 
 Dependent variables resolve in declaration order when an earlier value changes.
+See [query variable sorting](grafana-compatibility.md#query-variable-sorting)
+for the order of options in the picker and repeated panels.
 If a refresh fails, Grafatui keeps the previous selection, continues with other
 due variables, and shows a compact footer warning. A later successful refresh
 clears that warning. `label_values(...)` uses Prometheus's bounded label-values

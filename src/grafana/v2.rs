@@ -262,6 +262,7 @@ fn normalize_variables(
                 kind,
                 &format!("{path}.spec"),
                 query,
+                variable.sort,
             )?);
             normalized.push(variable);
         }
@@ -320,6 +321,11 @@ fn normalize_query_variable(
         kind: is_prometheus.then_some("query".to_string()),
         current: current_from_option(spec),
         query: query.as_ref().map(|(query, _)| query.clone()),
+        sort: model::variable_sort(
+            spec.get("sort"),
+            &format!("{source_path}.spec.sort"),
+            diagnostics,
+        ),
         regex: optional_string(spec, "regex"),
         all_value: optional_string(spec, "allValue"),
         source_path,
@@ -341,6 +347,7 @@ fn normalize_option_variable(spec: &JsonObject, source_path: &str) -> Result<mod
         kind: None,
         current: current_from_option(spec),
         query: None,
+        sort: Default::default(),
         regex: None,
         all_value: optional_string(spec, "allValue"),
         source_path,
@@ -362,6 +369,7 @@ fn normalize_switch_variable(spec: &JsonObject, source_path: &str) -> Result<mod
             }
         }),
         query: None,
+        sort: Default::default(),
         regex: None,
         all_value: None,
         source_path,

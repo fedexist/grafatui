@@ -7,6 +7,7 @@
                 "query": "label_values(vllm:num_requests_running, instance)",
                 "type": "query",
                 "refresh": 1,
+                "sort": 7,
                 "regex": "",
                 "multi": true,
                 "allValue": ".*",

@@ -750,7 +750,7 @@ async fn open_picker_receives_first_query_options_without_reopening() {
     use crate::runtime::{InputAction, input::handle_key};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     let (url, _) = super::state_workspace::mock_prometheus(
-        |_| r#"{"status":"success","data":["vllm-1:8000","vllm-2:8000"]}"#,
+        |_| r#"{"status":"success","data":["vllm-10:8000","vllm-2:8000","vllm-2:8000"]}"#,
     )
     .await;
     for (width, height, filtered) in [(36, 10, true), (80, 24, false)] {
@@ -787,7 +787,14 @@ async fn open_picker_receives_first_query_options_without_reopening() {
         assert_eq!(app.mode, AppMode::Variables);
         assert_eq!(app.variables.scope_values(0)["instance"], ".*");
         let field = app.view().picker.field().unwrap();
-        assert_eq!(field.options.len(), 3);
+        assert_eq!(
+            field
+                .options
+                .iter()
+                .map(|o| o.value.as_str())
+                .collect::<Vec<_>>(),
+            ["$__all", "vllm-2:8000", "vllm-10:8000"]
+        );
         assert_eq!(field.selected, ["$__all"]);
         assert_eq!(field.cursor, 0);
         let loaded = draw(&app, "loaded");
@@ -796,23 +803,24 @@ async fn open_picker_receives_first_query_options_without_reopening() {
                 && loaded.contains("Enter")
                 && loaded.contains("vllm-2:8000")
         );
-        let selected = if filtered {
+        if filtered {
             assert_eq!(field.filter, "2");
             assert!(
                 loaded.contains("Filter: 2")
                     && loaded.contains("› [ ] vllm-2:8000")
                     && !loaded.contains("vllm-1")
             );
-            "vllm-2:8000"
         } else {
-            assert!(loaded.contains("› [x] All") && loaded.contains("vllm-1:8000"));
+            assert!(
+                loaded.contains("› [x] All")
+                    && loaded.find("vllm-2:8000").unwrap() < loaded.find("vllm-10:8000").unwrap()
+            );
             handle_key(key(KeyCode::Down), size, &mut app)
                 .await
                 .unwrap();
             assert_eq!(app.view().picker.field().unwrap().cursor, 1);
-            assert!(draw(&app, "moved").contains("› [ ] vllm-1:8000"));
-            "vllm-1:8000"
-        };
+            assert!(draw(&app, "moved").contains("› [ ] vllm-2:8000"));
+        }
         assert_eq!(
             handle_key(key(KeyCode::Enter), size, &mut app)
                 .await
@@ -821,7 +829,7 @@ async fn open_picker_receives_first_query_options_without_reopening() {
         );
         assert_eq!(
             app.variables.lookup(0, "instance").unwrap().values,
-            [selected]
+            ["vllm-2:8000"]
         );
         assert_eq!(app.mode, AppMode::Normal);
         assert!(!draw(&app, "closed").contains("Variables"));

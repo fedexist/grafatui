@@ -12,7 +12,7 @@ oriented around two priorities:
 
 **Legend**:
 - 🟢 Low complexity · 🟡 Medium complexity · 🔴 High complexity
-- ✅ Shipped · 🔶 Partial · 📋 Planned · 💡 Exploring
+- ✅ Shipped · 🚧 In development · 🔶 Partial · 📋 Planned · 💡 Exploring
 
 ---
 
@@ -274,7 +274,7 @@ This is the main backlog, ordered by Grafana parity domain.
 |---|---|---|---|---|
 | **Multi-value variables** | `templating.list[].multi` | Imported dashboards can query multiple instances/jobs | 🟡 | 🔶 Partial |
 | **Include-all variables** | `templating.list[].includeAll` | Grafana "All" semantics work more predictably | 🟡 | 🔶 Partial |
-| **Variable option sorting** | `templating.list[].sort` | Deterministic variable values from Prometheus | 🟢 | 📋 |
+| **[Variable option sorting](docs/grafana-compatibility.md#query-variable-sorting)** | Classic and V2 query variables | Sort by label, number or natural order in the picker and repeats | 🟢 | 🚧 |
 | **Dashboard variable picker** | Query and custom variables | Filter options and apply changes without restarting | 🟡 | ✅ |
 | **Format modifiers** | `${var:regex}`, `${var:pipe}`, `${var:csv}` | Common Grafana PromQL templates import correctly | 🟡 | 🔶 Partial |
 | **Datasource-aware variables** | `templating.list[].datasource` | Foundation for multi-source dashboards | 🔴 | 💡 |
@@ -431,7 +431,6 @@ These are valuable, but they should not outrank core Grafana import fidelity.
 
 These are candidates for the next cycle. Each can ship independently.
 
-- Honor Grafana’s variable sort order so long lists of instances are easier to scan.
 - Support labels for null and NaN values alongside numeric mappings.
 - Respect legend visibility and show requested calculations such as min, max and mean.
 - Preserve configured series colors where the terminal supports them.
