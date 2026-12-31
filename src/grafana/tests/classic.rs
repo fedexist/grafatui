@@ -643,3 +643,21 @@ fn test_import_graph_options_fallbacks_and_non_graph_none() {
         crate::dashboard::panel::PanelOptions::None
     );
 }
+
+#[test]
+fn saved_query_options_keep_all_first_and_use_sorted_fallback() {
+    let dashboard = parse_grafana_dashboard(
+        r#"{
+        "panels": [], "templating": {"list": [
+            {"name":"job","type":"query","sort":2,"includeAll":true,
+             "options":[{"value":"$__all","text":"All"},{"value":"web"}]},
+            {"name":"host","type":"query","sort":3,
+             "options":[{"value":"rack10-node1"},{"value":"rack2-node20"}]}
+        ]}
+    }"#,
+    )
+    .unwrap();
+    let variables = &dashboard.spec.variables.scopes[0].variables;
+    assert!(variables[0].all);
+    assert_eq!(variables[1].saved.values, ["rack2-node20"]);
+}

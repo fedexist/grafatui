@@ -25,6 +25,7 @@ pub(super) fn retain(
     kind: &str,
     path: &str,
     query: Option<QueryVariable>,
+    sort: crate::dashboard::VariableSort,
 ) -> Result<VariableDeclaration> {
     let name = require_string_from(spec, "name", &format!("{path}.name"))?.to_string();
     let (values, texts) = match spec.get("current") {
@@ -85,6 +86,9 @@ pub(super) fn retain(
                 });
             }
         }
+    }
+    if kind == "QueryVariable" {
+        sort.apply(&mut options);
     }
     if kind == "CustomVariable"
         && options.is_empty()

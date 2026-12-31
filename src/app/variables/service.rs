@@ -85,23 +85,14 @@ impl VariableRuntime {
                 }
                 let previous = resolved.query_value();
                 let values = self.scope_values(scope);
-                let result = resolve_query_variable_values(
-                    prometheus, query, range, intervals, end_ts, &values,
-                )
-                .await;
+                let result =
+                    resolve_query_options(prometheus, query, range, intervals, end_ts, &values)
+                        .await;
                 let resolved = &mut self.scopes[scope].variables[index];
                 resolved.resolved = true;
                 match result {
                     Ok(values) => {
-                        resolved.update_options(
-                            values
-                                .into_iter()
-                                .map(|value| VariableOption {
-                                    text: value.clone(),
-                                    value,
-                                })
-                                .collect(),
-                        );
+                        resolved.update_options(values);
                         if resolved.query_value() != previous {
                             changed.insert(declaration.name.clone());
                         }
@@ -148,7 +139,7 @@ impl VariableRuntime {
                 continue;
             }
             report.queried.push(query_var.name.clone());
-            let values = match resolve_query_variable_values(
+            let values = match resolve_query_options(
                 prometheus,
                 query_var,
                 range,
@@ -166,7 +157,7 @@ impl VariableRuntime {
                     continue;
                 }
             };
-            let Some(value) = first_value(values) else {
+            let Some(value) = values.into_iter().map(|o| o.value).find(|v| !v.is_empty()) else {
                 continue;
             };
 
@@ -191,14 +182,14 @@ fn references_any(query: &str, names: &[&str]) -> bool {
     found
 }
 
-async fn resolve_query_variable_values(
+async fn resolve_query_options(
     prometheus: &prom::PromClient,
     query_var: &QueryVariable,
     range: Duration,
     intervals: QueryIntervals,
     end_ts: i64,
     vars: &HashMap<String, String>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<VariableOption>> {
     let expanded_query = expand_expr(&query_var.query, range, intervals, vars);
     let query = parse_prometheus_variable_query(&expanded_query)?;
     let start_ts = end_ts - range.as_secs() as i64;
@@ -215,7 +206,15 @@ async fn resolve_query_variable_values(
         }
     };
 
-    apply_regex(values, query_var.regex.as_deref())
+    let mut options = apply_regex(values, query_var.regex.as_deref())?
+        .into_iter()
+        .map(|value| VariableOption {
+            text: value.clone(),
+            value,
+        })
+        .collect();
+    query_var.sort.apply(&mut options);
+    Ok(options)
 }
 
 enum PrometheusVariableQuery {
@@ -304,10 +303,6 @@ fn apply_regex(values: Vec<String>, regex: Option<&str>) -> Result<Vec<String>> 
         .collect())
 }
 
-fn first_value(values: Vec<String>) -> Option<String> {
-    values.into_iter().find(|value| !value.is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +371,7 @@ mod tests {
             name: name.to_string(),
             query: query.to_string(),
             regex: None,
+            sort: Default::default(),
             query_path: format!("templating.list[{name}].query"),
             refresh,
         }
@@ -727,6 +723,8 @@ mod tests {
             &[("api", "api")],
         );
         job.all = true;
+        job.repeatable = true;
+        job.query.as_mut().unwrap().sort = crate::dashboard::VariableSort::AlphabeticalDesc;
         let dependent = declaration(
             "instance",
             Some(query_var(
@@ -757,7 +755,12 @@ mod tests {
             )
             .await;
 
-        assert_eq!(runtime.scope_values(0)["job"], "(api|web)");
+        assert_eq!(runtime.scope_values(0)["job"], "(web|api)");
+        let repeats = runtime.repeat_values(0, "job").unwrap();
+        assert_eq!(
+            repeats.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
+            ["web", "api"]
+        );
         assert_eq!(request_count(&requests, "instance"), 1);
     }
 
@@ -772,8 +775,8 @@ mod tests {
         let server = tokio::spawn(async move {
             for body in [
                 r#"{"status":"error","errorType":"bad_data","error":"broken"}"#,
-                r#"{"status":"success","data":["node-a","node-b","node-c"]}"#,
-                r#"{"status":"success","data":["node-c"]}"#,
+                r#"{"status":"success","data":["node-a:1","node-b:2","node-c:3","node-a:4"]}"#,
+                r#"{"status":"success","data":["node-a","node-c"]}"#,
             ] {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut buf = [0; 4096];
@@ -787,6 +790,7 @@ mod tests {
                 name: "broken".into(),
                 query: "label_values(instance)".into(),
                 regex: None,
+                sort: crate::dashboard::VariableSort::AlphabeticalDesc,
                 query_path: "spec.variables".into(),
                 refresh: VariableRefreshPolicy::default(),
             }),
@@ -799,7 +803,8 @@ mod tests {
             Some(QueryVariable {
                 name: "node".into(),
                 query: "label_values(instance)".into(),
-                regex: None,
+                regex: Some("([^:]+)".into()),
+                sort: crate::dashboard::VariableSort::AlphabeticalDesc,
                 query_path: "spec.variables".into(),
                 refresh: VariableRefreshPolicy::default(),
             }),
@@ -848,7 +853,7 @@ mod tests {
                 .iter()
                 .map(|o| o.value.as_str())
                 .collect::<Vec<_>>(),
-            vec!["node-a", "node-b", "node-c"]
+            vec!["node-c", "node-b", "node-a"]
         );
 
         runtime
@@ -927,6 +932,6 @@ mod tests {
 
         let values = apply_regex(values, Some(r#"/instance="([^"]+)"/"#)).unwrap();
 
-        assert_eq!(first_value(values), Some("node-2".to_string()));
+        assert_eq!(values, ["node-2", "node-1"]);
     }
 }

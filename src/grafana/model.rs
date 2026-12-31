@@ -60,6 +60,7 @@ pub(super) struct Variable {
     pub(super) kind: Option<String>,
     pub(super) current: Option<VariableCurrent>,
     pub(super) query: Option<String>,
+    pub(super) sort: crate::dashboard::VariableSort,
     pub(super) regex: Option<String>,
     pub(super) all_value: Option<String>,
     #[allow(dead_code)]
@@ -230,6 +231,40 @@ pub(super) fn custom_options(query: &str) -> Vec<VariableOption> {
         .collect()
 }
 
+pub(super) fn variable_sort(
+    raw: Option<&Value>,
+    path: &str,
+    diagnostics: &mut Vec<ImportDiagnostic>,
+) -> crate::dashboard::VariableSort {
+    use crate::dashboard::VariableSort;
+    let Some(raw) = raw.filter(|v| !v.is_null()) else {
+        return VariableSort::Disabled;
+    };
+    match (raw.as_u64(), raw.as_str()) {
+        (Some(0), _) | (_, Some("" | "disabled")) => VariableSort::Disabled,
+        (Some(1), _) | (_, Some("alphabeticalAsc")) => VariableSort::AlphabeticalAsc,
+        (Some(2), _) | (_, Some("alphabeticalDesc")) => VariableSort::AlphabeticalDesc,
+        (Some(3), _) | (_, Some("numericalAsc")) => VariableSort::NumericalAsc,
+        (Some(4), _) | (_, Some("numericalDesc")) => VariableSort::NumericalDesc,
+        (Some(5), _) | (_, Some("alphabeticalCaseInsensitiveAsc")) => {
+            VariableSort::CaseInsensitiveAsc
+        }
+        (Some(6), _) | (_, Some("alphabeticalCaseInsensitiveDesc")) => {
+            VariableSort::CaseInsensitiveDesc
+        }
+        (Some(7), _) | (_, Some("naturalAsc")) => VariableSort::NaturalAsc,
+        (Some(8), _) | (_, Some("naturalDesc")) => VariableSort::NaturalDesc,
+        _ => {
+            diagnostics.push(ImportDiagnostic::new(
+                "unsupported_variable_sort",
+                path,
+                "Unknown variable sort mode. Keeping source order.",
+            ));
+            VariableSort::Disabled
+        }
+    }
+}
+
 impl Variable {
     pub(super) fn query_variable(&self) -> Option<QueryVariable> {
         if self.kind.as_deref() != Some("query") {
@@ -239,6 +274,7 @@ impl Variable {
             name: self.name.clone(),
             query: self.query.clone()?,
             query_path: self.query_path.clone()?,
+            sort: self.sort,
             regex: self.regex.clone().filter(|s| !s.trim().is_empty()),
             refresh: if self.refresh == Some(VariableRefresh::OnTimeRangeChange) {
                 VariableRefreshPolicy::OnTimeRangeChange

@@ -52,6 +52,7 @@ async fn initial_dynamic_refresh_selects_first_resolved_instance() {
         name: "node".into(),
         query: "label_values(instance)".into(),
         regex: None,
+        sort: Default::default(),
         query_path: "spec.variables".into(),
         refresh: Default::default(),
     };
@@ -211,6 +212,7 @@ async fn local_variable_refresh_obeys_parent_activation_even_when_items_are_hidd
                 format!("label_values(up{{section=\"{section}\",parent=\"$parent\"}}, instance)")
             },
             regex: None,
+            sort: Default::default(),
             query_path: "fixture".into(),
             refresh: Default::default(),
         }

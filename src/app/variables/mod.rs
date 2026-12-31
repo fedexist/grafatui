@@ -505,6 +505,7 @@ mod tests {
                 name: "job".to_string(),
                 query: "label_values(job)".to_string(),
                 regex: None,
+                sort: Default::default(),
                 query_path: "spec.variables[job].query".to_string(),
                 refresh,
             }

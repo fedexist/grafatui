@@ -17,6 +17,74 @@ pub(crate) struct VariableOption {
     pub(crate) text: String,
 }
 
+/// Order of query options, independent of the current selection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum VariableSort {
+    #[default]
+    Disabled,
+    AlphabeticalAsc,
+    AlphabeticalDesc,
+    NumericalAsc,
+    NumericalDesc,
+    CaseInsensitiveAsc,
+    CaseInsensitiveDesc,
+    NaturalAsc,
+    NaturalDesc,
+}
+
+impl VariableSort {
+    pub(crate) fn apply(self, options: &mut Vec<VariableOption>) {
+        let mut seen = std::collections::HashSet::with_capacity(options.len());
+        options.retain(|option| seen.insert(option.value.clone()));
+
+        // Saved dashboards can include Grafana's synthetic All option.
+        if let Some(index) = options.iter().position(|o| o.value == "$__all") {
+            options[..=index].rotate_right(1);
+            self.sort_by_label(&mut options[1..]);
+        } else {
+            self.sort_by_label(options);
+        }
+    }
+
+    fn sort_by_label(self, options: &mut [VariableOption]) {
+        match self {
+            Self::Disabled => return,
+            Self::AlphabeticalAsc | Self::AlphabeticalDesc => {
+                options.sort_by(|a, b| a.text.cmp(&b.text));
+            }
+            Self::NumericalAsc | Self::NumericalDesc => {
+                options.sort_by(|a, b| numeric_key(&a.text).cmp(&numeric_key(&b.text)));
+            }
+            Self::CaseInsensitiveAsc | Self::CaseInsensitiveDesc => {
+                options.sort_by_cached_key(|o| o.text.to_lowercase());
+            }
+            Self::NaturalAsc | Self::NaturalDesc => {
+                options.sort_by(|a, b| natord::compare_ignore_case(&a.text, &b.text));
+            }
+        }
+        // Grafana reverses the full list, including ties.
+        if matches!(
+            self,
+            Self::AlphabeticalDesc
+                | Self::NumericalDesc
+                | Self::CaseInsensitiveDesc
+                | Self::NaturalDesc
+        ) {
+            options.reverse();
+        }
+    }
+}
+
+// Compare the first digit run without overflowing on long identifiers.
+// A missing number sorts before zero.
+fn numeric_key(label: &str) -> Option<(usize, &str)> {
+    let digits = label
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|s| !s.is_empty())?;
+    let significant = digits.trim_start_matches('0');
+    Some((significant.len(), significant))
+}
+
 /// When Grafana re-runs a variable query after the dashboard loads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum VariableRefreshPolicy {
@@ -32,6 +100,7 @@ pub(crate) struct QueryVariable {
     pub(crate) name: String,
     /// Prometheus variable query expression.
     pub(crate) query: String,
+    pub(crate) sort: VariableSort,
     /// Optional Grafana regex extractor.
     pub(crate) regex: Option<String>,
     /// JSON-ish source path for the variable query.

@@ -305,7 +305,7 @@ fn v2_custom_variable_all_selection_matches_classic_all_value_behavior() {
 
 #[test]
 fn classic_and_v2_picker_options_preserve_labels_and_multi_selection() {
-    let custom = serde_json::json!({"name":"host","type":"custom","multi":true,"includeAll":true,"query":"Alpha : a,Beta : b","current":{"value":["a","b"],"text":["Alpha","Beta"]}});
+    let custom = serde_json::json!({"name":"host","type":"custom","sort":2,"multi":true,"includeAll":true,"query":"Alpha : a,Beta : b","current":{"value":["a","b"],"text":["Alpha","Beta"]}});
     let classic = serde_json::json!({"title":"Test","templating":{"list":[custom]},"panels":[]});
     let mut v2 = valid_v2_resource();
     v2["spec"]["variables"] = serde_json::json!([{"kind":"CustomVariable","spec":custom}]);
@@ -317,5 +317,75 @@ fn classic_and_v2_picker_options_preserve_labels_and_multi_selection() {
         assert_eq!(host.saved.values, ["a", "b"]);
         assert_eq!(host.saved.options[1].text, "Beta");
         assert_eq!(host.saved.options[1].value, "b");
+    }
+}
+
+#[test]
+fn classic_and_v2_query_options_sort_by_label_after_deduplicating_values() {
+    use serde_json::json;
+    let options = json!([
+        {"text":"gpu-10","value":"a"},
+        {"text":"CPU-20","value":"b"},
+        {"text":"gpu-2","value":"c"},
+        {"text":"api","value":"d"},
+        {"text":"ignored","value":"a"},
+        {"text":"gpu-2","value":"e"}
+    ]);
+    for (code, name, order) in [
+        (0, "disabled", "abcde"),
+        (1, "alphabeticalAsc", "bdace"),
+        (2, "alphabeticalDesc", "ecadb"),
+        (3, "numericalAsc", "dceab"),
+        (4, "numericalDesc", "baecd"),
+        (5, "alphabeticalCaseInsensitiveAsc", "dbace"),
+        (6, "alphabeticalCaseInsensitiveDesc", "ecabd"),
+        (7, "naturalAsc", "dbcea"),
+        (8, "naturalDesc", "aecbd"),
+        (99, "unknown", "abcde"),
+    ] {
+        let classic = json!({"panels":[],"templating":{"list":[{
+            "name":"host","type":"query","query":"label_values(host)",
+            "sort":code,"options":options,"current":{"value":"c"}
+        }]}});
+        let mut v2 = valid_v2_resource();
+        v2["spec"]["variables"] = json!([{"kind":"QueryVariable","spec":{
+            "name":"host","sort":name,"options":options,"current":{"value":"c"},
+            "query":{"kind":"DataQuery","group":"prometheus","spec":{"query":"label_values(host)"}}
+        }}]);
+        for (input, path) in [
+            (classic, "templating.list[0].sort"),
+            (v2, "spec.variables[0].spec.sort"),
+        ] {
+            let dashboard = parse_grafana_dashboard(&input.to_string()).unwrap();
+            let host = &dashboard.spec.variables.scopes[0].variables[0];
+            assert_eq!(host.saved.values, ["c"]);
+            let values: String = host
+                .saved
+                .options
+                .iter()
+                .map(|o| o.value.as_str())
+                .collect();
+            assert_eq!(values, order, "{name} at {path}");
+            assert_eq!(
+                host.query.as_ref().unwrap().sort,
+                dashboard.spec.variables.classic[0].sort
+            );
+            if name == "unknown" {
+                assert!(
+                    dashboard
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.code == "unsupported_variable_sort" && d.path == path),
+                    "{:?}",
+                    dashboard.diagnostics
+                );
+            } else {
+                assert!(
+                    dashboard.diagnostics.is_empty(),
+                    "{:?}",
+                    dashboard.diagnostics
+                );
+            }
+        }
     }
 }
